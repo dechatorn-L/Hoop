@@ -5,6 +5,7 @@
 
 import { getLanguage, setLanguage, t, translateDocument, translateMessage } from './i18n.js';
 import { DEFAULT_CONFIG } from './config.js';
+import { isBall, isMade, isRim } from './detections.js';
 
 export class UIController {
   constructor() {
@@ -55,6 +56,7 @@ export class UIController {
     this.customModelIdInput = document.getElementById('custom-model-id');
     this.customApiKeyInput = document.getElementById('custom-api-key');
     this.btnApplyModel = document.getElementById('btn-apply-model');
+    this.scoringModeSelect = document.getElementById('scoring-mode-select');
 
     // Model Guide Modal controls
     this.modalGuide = document.getElementById('model-guide-modal');
@@ -766,14 +768,6 @@ export class UIController {
   }
 
   /**
-   * Get active interpolated ball position box (if gliding in 60 FPS)
-   * @returns {Object|null}
-   */
-  getBallInterpolatedBox() {
-    return this.ballInterpolatedBox;
-  }
-
-  /**
    * Draw bounding box detections on canvas overlay
    * Rim = Green (#00FF88), Ball = Orange (#FF6B35)
    * @param {HTMLCanvasElement|Array} canvasOrDetections
@@ -820,11 +814,9 @@ export class UIController {
 
     for (const d of list) {
       if (!d || !d.bbox) continue;
-      const cls = (d.class || '').toLowerCase();
-      const isRim = !cls.includes('ball') && !cls.includes('made') && (cls === '1' || cls.includes('rim') || cls.includes('hoop') || cls.includes('backboard') || cls === 'basket');
 
       // If manual rim is active, skip auto-detected rim to prevent duplicate boxes
-      if (this.manualRimRoi && isRim) {
+      if (this.manualRimRoi && isRim(d)) {
         continue;
       }
       renderList.push(d);
@@ -832,7 +824,7 @@ export class UIController {
 
     // 60 FPS Kinematic Trajectory Interpolator for Ball Tracking
     const now = performance.now();
-    const ballDet = list.find((d) => d && d.class && (d.class === '2' || d.class.toLowerCase().includes('ball')));
+    const ballDet = list.find(isBall);
 
     if (ballDet && ballDet.bbox) {
       const isNewAiUpdate = ballDet._timestamp && ballDet._timestamp !== this.lastBallAiTimestamp;
@@ -897,13 +889,11 @@ export class UIController {
       if (!d || !d.bbox) continue;
       let { x, y, width, height } = d.bbox;
       const cls = (d.class || '').toLowerCase();
-      const isBall = cls === '2' || cls.includes('ball');
-      const isMade = cls.includes('made');
-      const isRim = !isBall && !isMade && (cls === '1' || cls.includes('rim') || cls.includes('hoop') || cls.includes('backboard') || cls === 'basket');
-      const isPerson = !isBall && !isMade && !isRim && (cls === '0' || cls.includes('peop') || cls.includes('person') || cls.includes('player') || cls.includes('human'));
+      const ball = isBall(d);
+      const isPerson = (cls === '0' || cls.includes('peop') || cls.includes('person') || cls.includes('player') || cls.includes('human'));
 
       // Use smoothed interpolated coordinates for rendering ball
-      if (isBall && this.ballInterpolatedBox) {
+      if (ball && this.ballInterpolatedBox) {
         x = Math.round(this.ballInterpolatedBox.x);
         y = Math.round(this.ballInterpolatedBox.y);
         width = Math.round(this.ballInterpolatedBox.width);
@@ -918,15 +908,15 @@ export class UIController {
         color = '#38BDF8';
         label = t('labelLockedRim');
         fillColor = 'rgba(56, 189, 248, 0.12)';
-      } else if (isMade) {
+      } else if (isMade(d)) {
         color = '#22C55E';
         label = t('labelMade');
         fillColor = 'rgba(34, 197, 94, 0.15)';
-      } else if (isBall) {
+      } else if (ball) {
         color = '#E06338';
         label = t('labelBall');
         fillColor = 'rgba(224, 99, 56, 0.12)';
-      } else if (isRim) {
+      } else if (isRim(d)) {
         color = '#38BDF8';
         label = t('labelRim');
         fillColor = 'rgba(56, 189, 248, 0.1)';
@@ -1118,18 +1108,6 @@ export class UIController {
   }
 
   /**
-   * Set status text or hide if empty
-   * @param {string|null} text 
-   */
-  setStatus(text) {
-    if (!text) {
-      this.hideLoading();
-    } else {
-      this.showLoading(text);
-    }
-  }
-
-  /**
    * Populate camera selection dropdown
    * @param {Array<{deviceId: string, label: string}>} devices 
    * @param {string} [activeDeviceId] 
@@ -1189,12 +1167,21 @@ export class UIController {
     this.onRimChange = handler;
   }
 
-  updatePracticeControls({ state, cameraReady, modelReady, rimReady, canPractice, cameraLoading, modelLoading, cameraError, modelError, canUndoScore = false }) {
+  bindScoringMode(handler) {
+    this.scoringModeSelect?.addEventListener('change', event => handler(event.target.value));
+  }
+
+  updatePracticeControls({ state, cameraReady, modelReady, rimReady, canPractice, cameraLoading, modelLoading, cameraError, modelError, canUndoScore = false, scoringMode = 'baseline', localScoringAvailable = false }) {
     if (state === 'practice' && this.practiceView?.state !== 'practice') {
       const controls = document.getElementById('secondary-controls');
       if (controls) controls.open = false;
     }
-    this.practiceView = { state, cameraReady, modelReady, rimReady, canPractice, cameraLoading, modelLoading, cameraError, modelError, canUndoScore };
+    this.practiceView = { state, cameraReady, modelReady, rimReady, canPractice, cameraLoading, modelLoading, cameraError, modelError, canUndoScore, scoringMode, localScoringAvailable };
+    if (this.scoringModeSelect) {
+      this.scoringModeSelect.value = scoringMode;
+      this.scoringModeSelect.disabled = !!modelLoading;
+      this.scoringModeSelect.querySelector('[value="two-gate"]').disabled = !localScoringAvailable;
+    }
     if (this.undoScoreButton) this.undoScoreButton.disabled = !canUndoScore;
     const stateLabel = document.getElementById('practice-state');
     if (stateLabel) stateLabel.textContent = t(state === 'practice' ? 'practice' : state === 'paused' ? 'paused' : 'setup');
@@ -1219,7 +1206,8 @@ export class UIController {
     });
     const recovery = cameraError ? ` — ${translateMessage(cameraError)} ${t('cameraRetry')}`
       : modelError ? ` — ${translateMessage(modelError)} ${t('modelRetry')}` : '';
-    const text = `${t(state === 'practice' ? 'practice' : state === 'paused' ? 'paused' : 'setup')} — ${readiness}${recovery}`;
+    const scoring = scoringMode === 'two-gate' ? ` — ${t('scoringTwoGate')} ${t('scoringNeedsRim')}` : '';
+    const text = `${t(state === 'practice' ? 'practice' : state === 'paused' ? 'paused' : 'setup')} — ${readiness}${recovery}${scoring}`;
     if (this.practiceReadiness && this.practiceReadiness.textContent !== text) this.practiceReadiness.textContent = text;
   }
 
@@ -1245,9 +1233,7 @@ export class UIController {
     if (this.soundRadios) {
       this.soundRadios.forEach((radio) => {
         radio.addEventListener('change', (e) => {
-          if (e.target.value !== 'custom') {
-            handler(e.target.value, null);
-          }
+          handler(e.target.value, null);
         });
       });
     }

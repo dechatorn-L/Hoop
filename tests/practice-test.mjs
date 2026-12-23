@@ -12,6 +12,8 @@ async function openControls(target) {
   if (!await target.locator('#secondary-controls').evaluate(node => node.open)) await target.locator('#secondary-controls > summary').click();
 }
 page.on('pageerror', error => console.error('Browser error:', error.message));
+const consoleText = [];
+page.on('console', message => consoleText.push(message.text()));
 await page.route('**/', async route => {
   const response = await route.fetch();
   const html = (await response.text()).replace(/<script\b[^>]*src="\/src\/main\.js[^"]*"[^>]*><\/script>/g, '');
@@ -50,7 +52,7 @@ try {
         async detect() { if (this.pending) return new Promise(resolve => { this.resolve = resolve; }); return this.detections || []; },
         clearDetections() {}, setConfidence() {},
       },
-      sound: { plays: 0, async init() {}, setVolume(value) { this.volume = value; }, setActiveSound(value) { this.active = value; }, playScoreSound() { this.plays++; } },
+      sound: { plays: 0, async init() {}, setVolume(value) { this.volume = value; }, setActiveSound(value) { this.activeSoundId = value; }, playScoreSound() { this.plays++; } },
     };
     window.app = new HoopCounterApp(services);
     app.config.publishableKey = 'test-environment-key';
@@ -97,7 +99,7 @@ try {
   await page.evaluate(() => { services.camera.fail = true; });
   await page.locator('#btn-open-camera').click();
   await page.waitForFunction(() => services.camera.starts === 1);
-  assert.equal(await page.evaluate(() => services.sound.active), 'random', 'Opening camera must preserve selected audio');
+  assert.equal(await page.evaluate(() => services.sound.activeSoundId), 'random', 'Opening camera must preserve selected audio');
   assert.equal(await page.evaluate(() => services.sound.volume), 0.25, 'Opening camera must preserve volume');
   await page.waitForFunction(() => document.getElementById('practice-readiness').textContent.includes('Camera denied'));
   assert.equal(await page.locator('#btn-practice').isDisabled(), true);
@@ -126,11 +128,17 @@ try {
   await page.locator('#custom-api-key').fill('');
   await page.locator('#btn-apply-model').click();
   await page.waitForFunction(() => document.getElementById('status-text').textContent.includes('กรุณากรอก Publishable API Key'));
-  await page.locator('#custom-api-key').fill(' test-user-key ');
+  await page.locator('#custom-api-key').fill('test-private-key');
+  await page.locator('#btn-apply-model').click();
+  await page.waitForFunction(() => document.getElementById('status-text').textContent.includes('ขึ้นต้นด้วย rf_'));
+  assert.equal(await page.evaluate(() => services.detector.lastOptions.provider), 'onnx', 'A private API key must never reach the external model boundary');
+  await page.locator('#custom-api-key').fill(' rf_test-user-key ');
   await page.locator('#btn-apply-model').click();
   await page.waitForFunction(() => !document.getElementById('btn-apply-model').disabled);
   assert.deepEqual(await page.evaluate(() => services.detector.lastOptions),
-    { provider: 'roboflow', modelId: 'player-model/2', apiKey: 'test-user-key', autoFallback: true }, 'Explicit custom API entry still reaches the external model boundary');
+    { provider: 'roboflow', modelId: 'player-model/2', apiKey: 'rf_test-user-key', autoFallback: true }, 'Explicit custom API entry still reaches the external model boundary');
+  assert.ok(consoleText.some(text => text.includes('Model change requested')), 'Model changes are still logged');
+  assert.equal(consoleText.filter(text => /test-(user|private)-key/.test(text)).length, 0, 'The API key must never reach the console');
   await page.evaluate(() => { services.detector.result = { fallback: true, originalError: 'Controlled custom provider failure' }; });
   await page.locator('#btn-apply-model').click();
   await page.waitForFunction(() => document.getElementById('model-preset-select').value === 'local-onnx-swish');

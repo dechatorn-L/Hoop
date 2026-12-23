@@ -6,6 +6,8 @@
 
 import OnnxWorker from './worker/onnx.worker.js?worker';
 
+const MAX_CONSECUTIVE_FAILURES = 3;
+
 export class OnnxWorkerDetector {
   /**
    * @param {Object} [config={}]
@@ -31,6 +33,7 @@ export class OnnxWorkerDetector {
     this.discardThroughId = 0;
     this.watchdogTimeoutMs = 2000; // Auto-recovery timeout if worker hangs
     this.loadTimeoutMs = 30000;
+    this.consecutiveFailures = 0;
   }
 
   /**
@@ -79,9 +82,31 @@ export class OnnxWorkerDetector {
 
     workerState.isBusy = false;
     workerState.requestId = null;
-    if (msg.id > this.discardThroughId && Array.isArray(msg.detections)) {
-      this.lastDetections = msg.detections;
+    if (msg.error) {
+      this._countFailure(new Error(msg.error));
+      return;
     }
+    this.consecutiveFailures = 0;
+    if (msg.id > this.discardThroughId && Array.isArray(msg.detections)) {
+      const offset = workerState.cropOffset;
+      this.lastDetections = offset ? msg.detections.map(detection => ({
+        ...detection,
+        bbox: { ...detection.bbox, x: detection.bbox.x + offset.x, y: detection.bbox.y + offset.y },
+      })) : msg.detections;
+    }
+  }
+
+  /**
+   * Stop the model once inference keeps failing, so detect() reports the error
+   * @private
+   * @returns {boolean} true when the model was stopped
+   */
+  _countFailure(error) {
+    if (++this.consecutiveFailures < MAX_CONSECUTIVE_FAILURES) return false;
+    this.dispose();
+    this.loadError = error;
+    this.consecutiveFailures = 0; // An explicit retry starts with a clean count
+    return true;
   }
 
   /**
@@ -95,6 +120,7 @@ export class OnnxWorkerDetector {
       workerState.rejectInit(error);
       return;
     }
+    if (this._countFailure(error)) return;
     // A failed initialization ends recovery; it must not create a reload loop.
     this.loadModel().catch(err => console.error('[OnnxWorkerDetector] Recovery failed:', err));
   }
@@ -213,7 +239,7 @@ export class OnnxWorkerDetector {
    * @param {HTMLVideoElement} videoElement
    * @returns {Promise<Array<{class: string, bbox: {x: number, y: number, width: number, height: number}, confidence: number}>>}
    */
-  async detect(videoElement) {
+  async detect(videoElement, rimRoi = null) {
     if (this.loadError) throw this.loadError;
     if (!this.isReady() || !videoElement || videoElement.readyState < 2) {
       return this.lastDetections;
@@ -248,8 +274,21 @@ export class OnnxWorkerDetector {
       const originalWidth = videoElement.videoWidth || 1280;
       const originalHeight = videoElement.videoHeight || 720;
 
+      let crop = null;
+      if (rimRoi && [rimRoi.x, rimRoi.y, rimRoi.width, rimRoi.height].every(Number.isFinite)
+        && rimRoi.width > 0 && rimRoi.height > 0) {
+        const x = Math.max(0, Math.round(rimRoi.x - rimRoi.width * 1.5));
+        const y = Math.max(0, Math.round(rimRoi.y - rimRoi.height * 4));
+        const width = Math.min(originalWidth - x, Math.round(rimRoi.width * 4));
+        const height = Math.min(originalHeight - y, Math.round(rimRoi.height * 9));
+        if (width > 0 && height > 0) crop = { x, y, width, height };
+      }
+      idleWorker.cropOffset = crop;
+
       // Zero-copy ImageBitmap generation (< 1 ms)
-      imageBitmap = await createImageBitmap(videoElement);
+      imageBitmap = crop
+        ? await createImageBitmap(videoElement, crop.x, crop.y, crop.width, crop.height)
+        : await createImageBitmap(videoElement);
 
       if (reqId <= this.discardThroughId) {
         imageBitmap.close();
@@ -264,8 +303,8 @@ export class OnnxWorkerDetector {
           id: reqId,
           data: {
             imageBitmap,
-            originalWidth,
-            originalHeight,
+            originalWidth: crop?.width ?? originalWidth,
+            originalHeight: crop?.height ?? originalHeight,
           },
         },
         [imageBitmap] // Transfer ownership without copying

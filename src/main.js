@@ -9,6 +9,7 @@ import { CameraManager } from './camera.js';
 import { ObjectDetector } from './detector.js';
 import { ShotTracker } from './shot-tracker.js';
 import { SoundManager } from './sound-manager.js';
+import { isBall, isMade, isRim } from './detections.js';
 import { UIController } from './ui.js';
 import { t, userError } from './i18n.js';
 
@@ -41,28 +42,6 @@ export class HoopCounterApp {
   }
 
   /**
-   * Helper classification guards
-   * @private
-   */
-  _isRim(d) {
-    if (!d || !d.class) return false;
-    const c = d.class.toLowerCase().trim();
-    if (c.includes('ball') || c.includes('made')) return false;
-    return c === '1' || c.includes('rim') || c.includes('hoop') || c.includes('backboard') || c === 'basket';
-  }
-
-  _isBall(d) {
-    if (!d || !d.class) return false;
-    const c = d.class.toLowerCase().trim();
-    return c === '2' || c.includes('ball');
-  }
-
-  _isMade(d) {
-    if (!d || !d.class) return false;
-    return d.class.toLowerCase().includes('made');
-  }
-
-  /**
    * Filter and normalize raw detections into single primary rim & tracking list
    * @private
    */
@@ -79,7 +58,7 @@ export class HoopCounterApp {
 
     for (let i = 0; i < detections.length; i++) {
       const d = detections[i];
-      if (this._isRim(d)) {
+      if (isRim(d)) {
         if (!manualRim && (!bestAutoRim || (d.confidence || 0) > (bestAutoRim.confidence || 0))) {
           bestAutoRim = d;
         }
@@ -98,8 +77,8 @@ export class HoopCounterApp {
     this._updatePracticeControls();
 
     // Only observed detections can score; canvas extrapolation is presentation.
-    const ball = filtered.find(d => this._isBall(d));
-    const madeBasket = filtered.find(d => this._isMade(d));
+    const ball = filtered.find(isBall);
+    const madeBasket = filtered.find(isMade);
     const scored = this.practiceState === 'practice' && this.cameraReady && this.modelReady
       && this.tracker.update(rim, ball, madeBasket);
     if (scored) {
@@ -116,15 +95,18 @@ export class HoopCounterApp {
    */
   mainLoop() {
     if (!this.isRunning) return;
+    // Scheduled first so an error in one frame cannot end the loop
+    requestAnimationFrame(() => this.mainLoop());
 
     if (this.videoElement && this.videoElement.readyState >= 2) {
       // 1. Asynchronous Non-Blocking Inference Trigger (Runs in background without pausing UI)
       if (!this.isInferring && this.cameraReady && this.modelReady && !this.ui.isDrawingRim) {
         this.isInferring = true;
         const epoch = this.detectionEpoch;
-        const cropRoi = this.ui.isHoopRoiEnabled() ? this.ui.getManualRimRoi()?.bbox : null;
+        const useLocalRoi = this.tracker.mode === 'two-gate';
+        const cropRoi = useLocalRoi || this.ui.isHoopRoiEnabled() ? this.ui.getManualRimRoi()?.bbox : null;
         this.detector
-          .detect(this.videoElement, cropRoi)
+          .detect(this.videoElement, cropRoi, useLocalRoi)
           .then((rawDetections) => {
             if (epoch === this.detectionEpoch) this._processDetections(rawDetections);
             this.isInferring = false;
@@ -143,8 +125,6 @@ export class HoopCounterApp {
       // 2. Unblocked 60 FPS Render & HUD Update Loop (Never pauses, 60 FPS Interpolator runs continuously)
       this.ui.drawDetections(this.latestDetections);
     }
-
-    requestAnimationFrame(() => this.mainLoop());
   }
 
   /**
@@ -156,7 +136,7 @@ export class HoopCounterApp {
     this.camera.onError(({ type, message, originalError }) => {
       if (this.ui.isDrawingRim) this.ui.stopDrawingRim();
       this.cameraReady = false;
-      const keys = { UNSUPPORTED: 'cameraUnsupported', PERMISSION_DENIED: 'cameraPermission', DEVICE_NOT_FOUND: 'cameraNotFound', CAMERA_IN_USE: 'cameraInUse', OVERCONSTRAINED: 'cameraConstraints', SECURITY_ERROR: 'cameraSecurity' };
+      const keys = { UNSUPPORTED: 'cameraUnsupported', PERMISSION_DENIED: 'cameraPermission', DEVICE_NOT_FOUND: 'cameraNotFound', CAMERA_IN_USE: 'cameraInUse', TIMEOUT: 'cameraTimeout', OVERCONSTRAINED: 'cameraConstraints', SECURITY_ERROR: 'cameraSecurity' };
       this.cameraError = { key: keys[type] || 'cameraFailed', params: { detail: originalError?.message || message } };
       this.pausePractice();
     });
@@ -175,12 +155,15 @@ export class HoopCounterApp {
     const rimReady = !this.ui.isDrawingRim && !!box
       && [box.x, box.y, box.width, box.height].every(Number.isFinite)
       && box.width > 0 && box.height > 0;
-    this.canPractice = this.cameraReady && this.modelReady && rimReady;
+    const localScoringAvailable = this.modelReady && this.detector.currentProvider === 'onnx';
+    const scoringReady = this.tracker.mode !== 'two-gate' || (localScoringAvailable && !!this.ui.getManualRimRoi());
+    this.canPractice = this.cameraReady && this.modelReady && rimReady && scoringReady;
     this.ui.updatePracticeControls({
       state: this.practiceState, cameraReady: this.cameraReady, modelReady: this.modelReady,
       rimReady, canPractice: this.canPractice, cameraLoading: this.cameraLoading,
       modelLoading: this.modelLoading, cameraError: this.cameraError, modelError: this.modelError,
       canUndoScore: this.tracker.canUndoScore,
+      scoringMode: this.tracker.mode, localScoringAvailable,
     });
   }
 
@@ -196,6 +179,17 @@ export class HoopCounterApp {
   pausePractice() {
     if (this.practiceState === 'practice') this.practiceState = 'paused';
     this._clearTracking();
+    this._updatePracticeControls();
+  }
+
+  setScoringMode(mode) {
+    if (!['baseline', 'two-gate'].includes(mode)) return this._updatePracticeControls();
+    if (mode === 'two-gate' && (!this.modelReady || this.detector.currentProvider !== 'onnx')) {
+      return this._updatePracticeControls();
+    }
+    if (mode === this.tracker.mode) return;
+    this.pausePractice();
+    this.tracker.setMode(mode);
     this._updatePracticeControls();
   }
 
@@ -281,6 +275,7 @@ export class HoopCounterApp {
     this._updatePracticeControls();
     const { modelType, customModelId, customApiKey } = settings;
     const preset = Object.hasOwn(MODEL_PRESETS, modelType) ? MODEL_PRESETS[modelType] : MODEL_PRESETS[DEFAULT_CONFIG.modelType];
+    if (preset.provider !== 'onnx') this.tracker.setMode('baseline');
 
     // Clear old visual bounding boxes immediately
     this.ui.clearDetections();
@@ -302,6 +297,10 @@ export class HoopCounterApp {
         }
         if (!apiKey || apiKey === 'rf_live_placeholder') {
           throw userError('missingApiKey');
+        }
+        // inferencejs puts the key in request URLs, so a private key must never get that far
+        if (!apiKey.startsWith('rf_')) {
+          throw userError('privateApiKey');
         }
         loadOptions = {
           provider: 'roboflow',
@@ -339,6 +338,7 @@ export class HoopCounterApp {
     this.ui.bindPractice(() => this.togglePractice());
     this.ui.bindUndoScore(() => this.undoLastScore());
     this.ui.bindOpenCamera(() => this.openCamera());
+    this.ui.bindScoringMode(mode => this.setScoringMode(mode));
     this.ui.bindRimChange(() => {
       this.pausePractice();
       this.primaryRim = null;
@@ -373,7 +373,9 @@ export class HoopCounterApp {
           this.ui.showError(err.userMessage || { key: 'audioError', params: { detail: err.message } });
         }
       } else if (soundId) {
-        this.sound.setActiveSound(soundId);
+        await this.sound.setActiveSound(soundId);
+        // No custom sound uploaded yet, or another sound was picked while this one loaded
+        if (this.sound.activeSoundId !== soundId) return;
         this.sound.playScoreSound(); // Play preview sound so user can hear it
       }
     });
@@ -397,7 +399,7 @@ export class HoopCounterApp {
 
     // Model Change / Switch Button
     this.ui.bindModelChange(async (settings) => {
-      console.log('🤖 Model change requested:', settings);
+      console.log('🤖 Model change requested:', settings.modelType); // settings also holds the API key
       await this.loadActiveModel(settings);
     });
   }

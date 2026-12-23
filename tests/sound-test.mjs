@@ -20,7 +20,7 @@ test('production build ships and references all built-in sound files', async () 
   }
 });
 
-test('failed sound downloads still provide audible buffers for every choice', async t => {
+test('only the selected sounds are downloaded, and failed downloads still provide audible buffers', async t => {
   const sources = [];
   const destination = {};
   const gain = { gain: { setValueAtTime() {} }, connect(target) { assert.equal(target, destination); } };
@@ -50,23 +50,37 @@ test('failed sound downloads still provide audible buffers for every choice', as
     if (previousWindow === undefined) delete globalThis.window;
     else globalThis.window = previousWindow;
   });
-  t.mock.method(globalThis, 'fetch', async () => ({ ok: false, status: 404 }));
+  const { mock: downloads } = t.mock.method(globalThis, 'fetch', async () => ({ ok: false, status: 404 }));
   t.mock.method(console, 'warn', () => {});
 
   const manager = new SoundManager();
   await manager.init();
+  assert.deepEqual([...manager.sounds.keys()], ['cha-ching'], 'Start must load only the selected sound');
+  assert.equal(downloads.callCount(), 1);
+  const second = manager.builtinSoundList.find(item => item.id !== 'cha-ching');
+  const loading = manager.setActiveSound(second.id);
+  manager.playScoreSound();
+  assert.equal(sources.pop().buffer, manager.sounds.get('cha-ching').buffer, 'A basket during loading still makes a sound');
+  await loading;
+  await manager.setActiveSound(second.id);
+  assert.equal(downloads.callCount(), 2, 'A loaded sound must not be downloaded again');
+  await manager.setActiveSound('missing');
+  assert.equal(manager.activeSoundId, second.id);
+
+  await manager.setActiveSound('random');
+  assert.equal(downloads.callCount(), manager.builtinSoundList.length);
   assert.equal(manager.sounds.size, manager.builtinSoundList.length, 'All built-in choices need a working fallback');
   for (const item of manager.builtinSoundList) {
     const buffer = manager.sounds.get(item.id).buffer;
     assert.ok(buffer.getChannelData(0).some(sample => Math.abs(sample) > 0.01), `${item.id}: fallback must contain sound`);
-    manager.setActiveSound(item.id);
+    await manager.setActiveSound(item.id);
     manager.playScoreSound();
     assert.equal(sources.at(-1).buffer, buffer);
     assert.equal(sources.at(-1).started, true);
     sources.at(-1).onended();
     assert.equal(sources.at(-1).disconnected, true, 'Ended sources must be cleaned up');
   }
-  manager.setActiveSound('random');
+  await manager.setActiveSound('random');
   manager.playScoreSound();
   assert.equal(sources.length, manager.builtinSoundList.length + 1);
   assert.equal(sources.at(-1).started, true);

@@ -106,7 +106,7 @@ the selected sketch and direction contract; DESIGN.md follows implementation.
 
 The user accepted UX validation criteria on 17 October 2026: Xiaomi 13 / Chrome,
 a 10-minute session covering both orientations at actual practice distance and
-lighting, and successful critical player tasks. See docs/ux/validation-plan.md.
+lighting, and successful critical player tasks.
 iPhone, iPad, and Android-tablet coverage remains untested.
 
 All five planning decisions are resolved. Implementation planning and execution

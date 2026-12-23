@@ -3,8 +3,10 @@
  * Supports both Roboflow (inferencejs) and Local ONNX (onnxruntime-web) with seamless hot-swapping and auto-fallback.
  */
 
-import { InferenceEngine, CVImage } from 'inferencejs';
 import { OnnxWorkerDetector } from './onnx-worker-detector.js';
+
+// Each can last the 2.5 s timeout, so this leaves slow phones 12 s for the first run
+const MAX_ROBOFLOW_FAILURES = 5;
 
 export class ObjectDetector {
   /**
@@ -22,8 +24,10 @@ export class ObjectDetector {
     this.activeModelId = '';
 
     // Roboflow Engine
-    this.roboflowEngine = new InferenceEngine();
+    this.roboflowEngine = null;
+    this.CVImage = null;
     this.roboflowWorkerId = null;
+    this.roboflowFailures = 0;
 
     // High-Performance Dedicated Background ONNX Worker (Strategy 3)
     this.onnxDetector = new OnnxWorkerDetector({
@@ -78,18 +82,13 @@ export class ObjectDetector {
     this.isLoaded = false;
     this.clearDetections();
     this.isInferring = false;
+    this.roboflowFailures = 0;
 
     // 1. If ONNX Provider requested
     if (provider === 'onnx') {
       try {
         console.log(`[ObjectDetector] Initializing Local ONNX model: ${onnxPath}`);
-        await this.onnxDetector.loadModel(onnxPath);
-        await this._stopRoboflowWorker();
-        this.currentProvider = 'onnx';
-        this.activeModelId = onnxPath;
-        this.isLoaded = true;
-        this.isLoading = false;
-        return { provider: 'onnx', id: onnxPath };
+        return await this._loadOnnxModel(onnxPath);
       } catch (onnxErr) {
         this.isLoading = false;
         this.isLoaded = false;
@@ -117,14 +116,9 @@ export class ObjectDetector {
       if (autoFallback) {
         console.log('[ObjectDetector] Triggering auto-fallback to Local ONNX...');
         try {
-          await this.onnxDetector.loadModel(onnxPath);
-          await this._stopRoboflowWorker();
-          this.currentProvider = 'onnx';
-          this.activeModelId = onnxPath;
-          this.isLoaded = true;
-          this.isLoading = false;
+          const loaded = await this._loadOnnxModel(onnxPath);
           console.log('[ObjectDetector] Auto-fallback to Local ONNX succeeded.');
-          return { provider: 'onnx', id: onnxPath, fallback: true, originalError: rfErr.message };
+          return { ...loaded, fallback: true, originalError: rfErr.message };
         } catch (fallbackErr) {
           console.error('[ObjectDetector] Auto-fallback to ONNX also failed:', fallbackErr);
         }
@@ -134,6 +128,16 @@ export class ObjectDetector {
       this.isLoaded = false;
       throw rfErr;
     }
+  }
+
+  async _loadOnnxModel(onnxPath) {
+    await this.onnxDetector.loadModel(onnxPath);
+    await this._stopRoboflowWorker();
+    this.currentProvider = 'onnx';
+    this.activeModelId = onnxPath;
+    this.isLoaded = true;
+    this.isLoading = false;
+    return { provider: 'onnx', id: onnxPath };
   }
 
   async _stopRoboflowWorker() {
@@ -152,12 +156,21 @@ export class ObjectDetector {
     }
   }
 
+  /** The library is about 5 MB, so only people who use a custom Roboflow model download it. */
+  async _loadRoboflowEngine() {
+    if (this.roboflowEngine) return;
+    const { InferenceEngine, CVImage } = await import('inferencejs');
+    this.CVImage = CVImage;
+    this.roboflowEngine = new InferenceEngine();
+  }
+
   /**
    * Internal Roboflow worker loading
    * @private
    */
   async _loadRoboflowModel(modelId, apiKey) {
     await this._stopRoboflowWorker();
+    await this._loadRoboflowEngine();
     try {
       console.log(`[ObjectDetector] Starting worker by modelId: ${modelId}`);
       this.roboflowWorkerId = await this.roboflowEngine.startWorkerByModelId(modelId, apiKey);
@@ -215,9 +228,10 @@ export class ObjectDetector {
    * Run inference on video element with FPS throttling and optional Hoop ROI Cropping
    * @param {HTMLVideoElement} videoElement
    * @param {Object|null} [cropRoi=null] Optional rim ROI bounding box to focus inference on
+   * @param {boolean} [useLocalRoi=false] Use the experimental wide Local ONNX crop
    * @returns {Promise<Array<{class: string, bbox: {x: number, y: number, width: number, height: number}, confidence: number}>>}
    */
-  async detect(videoElement, cropRoi = null) {
+  async detect(videoElement, cropRoi = null, useLocalRoi = false) {
     const epoch = this.detectionEpoch;
     if (!this.isLoaded || !videoElement || videoElement.readyState < 2) {
       return [];
@@ -225,7 +239,7 @@ export class ObjectDetector {
 
     // Delegate to ONNX if provider is onnx
     if (this.currentProvider === 'onnx') {
-      const detections = await this.onnxDetector.detect(videoElement);
+      const detections = await this.onnxDetector.detect(videoElement, useLocalRoi ? cropRoi : null);
       if (epoch !== this.detectionEpoch) return [];
       this.lastDetections = detections;
       return detections;
@@ -274,11 +288,11 @@ export class ObjectDetector {
       if (isCropped && cropX < srcW && cropY < srcH && cropW > 10 && cropH > 10 && typeof createImageBitmap !== 'undefined') {
         // Native GPU ImageBitmap crop in browser C++ layer (Supported by CVImage)
         activeBitmap = await createImageBitmap(videoElement, cropX, cropY, cropW, cropH);
-        cvImage = new CVImage(activeBitmap);
+        cvImage = new this.CVImage(activeBitmap);
       } else {
         isCropped = false;
         // Native HTMLVideoElement (Supported by CVImage)
-        cvImage = new CVImage(videoElement);
+        cvImage = new this.CVImage(videoElement);
       }
 
       const inferPromise = this.roboflowEngine.infer(this.roboflowWorkerId, cvImage);
@@ -288,6 +302,7 @@ export class ObjectDetector {
 
       const rawPredictions = await Promise.race([inferPromise, timeoutPromise]);
       if (epoch !== this.detectionEpoch) return [];
+      this.roboflowFailures = 0;
       const detections = this._normalizePredictions(
         rawPredictions,
         1,
@@ -299,6 +314,8 @@ export class ObjectDetector {
       return detections;
     } catch (error) {
       console.warn('[ObjectDetector] Roboflow Inference error:', error);
+      if (epoch !== this.detectionEpoch) return [];
+      if (++this.roboflowFailures >= MAX_ROBOFLOW_FAILURES) throw error;
       return this.lastDetections;
     } finally {
       if (activeBitmap) {

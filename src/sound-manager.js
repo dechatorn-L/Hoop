@@ -50,7 +50,7 @@ export class SoundManager {
   }
 
   /**
-   * Initialize AudioContext and preload sound effects
+   * Initialize AudioContext and load the selected sound
    */
   async init() {
     if (this.isInitialized && this.audioCtx) {
@@ -71,8 +71,7 @@ export class SoundManager {
     // Setup auto-resume on first user interaction
     this._setupUserInteractionResume();
 
-    // Preload built-in sounds
-    await this.loadBuiltinSounds();
+    await this.setActiveSound(this.activeSoundId);
 
     this.isInitialized = true;
     console.log('[SoundManager] SoundManager initialized successfully.');
@@ -100,37 +99,23 @@ export class SoundManager {
   }
 
   /**
-   * Preload and decode all built-in sound effects
+   * Download and decode one built-in sound, with a synthetic sound if that fails
+   * @private
    */
-  async loadBuiltinSounds() {
-    for (const item of this.builtinSoundList) {
-      try {
-        const response = await fetch(item.path);
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status} when fetching ${item.path}`);
-        }
-        const arrayBuffer = await response.arrayBuffer();
-        const audioBuffer = await this.audioCtx.decodeAudioData(arrayBuffer);
-        this.sounds.set(item.id, {
-          id: item.id,
-          name: item.name,
-          buffer: audioBuffer,
-          isCustom: false,
-        });
-        console.log(`[SoundManager] Loaded sound: ${item.id}`);
-      } catch (error) {
-        console.warn(`[SoundManager] Failed to load sound ${item.id} from file, generating synthetic fallback:`, error);
-        const fallbackBuffer = this._generateSyntheticSound(item.id);
-        if (fallbackBuffer) {
-          this.sounds.set(item.id, {
-            id: item.id,
-            name: item.name,
-            buffer: fallbackBuffer,
-            isCustom: false,
-          });
-        }
+  async _loadBuiltinSound({ id, name, path }) {
+    if (this.sounds.has(id)) return;
+    let buffer;
+    try {
+      const response = await fetch(path);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} when fetching ${path}`);
       }
+      buffer = await this.audioCtx.decodeAudioData(await response.arrayBuffer());
+    } catch (error) {
+      console.warn(`[SoundManager] Failed to load sound ${id} from file, generating synthetic fallback:`, error);
+      buffer = this._generateSyntheticSound(id);
     }
+    this.sounds.set(id, { id, name, buffer, isCustom: false });
   }
 
   /**
@@ -156,7 +141,7 @@ export class SoundManager {
       const arrayBuffer = await file.arrayBuffer();
       const audioBuffer = await this.audioCtx.decodeAudioData(arrayBuffer);
 
-      const customId = `custom-${Date.now()}`;
+      const customId = 'custom'; // Matches the UI option; a new upload replaces the old one
       const soundObj = {
         id: customId,
         name: file.name.replace(/\.[^/.]+$/, ''),
@@ -218,15 +203,18 @@ export class SoundManager {
 
   /**
    * Set active sound ID (or 'random' to shuffle on every made basket)
+   * Resolves once the sound is loaded; until then a basket plays one that already is
    * @param {string} soundId 
    */
-  setActiveSound(soundId) {
-    if (soundId === 'random' || this.sounds.has(soundId)) {
-      this.activeSoundId = soundId;
-      console.log(`[SoundManager] Active sound set to: ${soundId}`);
-    } else {
+  async setActiveSound(soundId) {
+    const builtins = this.builtinSoundList.filter(({ id }) => soundId === 'random' || soundId === id);
+    if (!builtins.length && !this.sounds.has(soundId)) {
       console.warn(`[SoundManager] Sound ID '${soundId}' not found.`);
+      return;
     }
+    this.activeSoundId = soundId;
+    console.log(`[SoundManager] Active sound set to: ${soundId}`);
+    if (this.audioCtx) await Promise.all(builtins.map(item => this._loadBuiltinSound(item)));
   }
 
   /**

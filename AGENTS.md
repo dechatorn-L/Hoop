@@ -32,39 +32,28 @@ optional custom Roboflow models, and Web Audio. Follow the existing code structu
 
 | Task / requested output | Primary workflow and necessary support |
 | --- | --- |
-| Choose a workflow when the route is unclear | `ask-matt`; recommend a route first, execute within existing authorization. |
 | Large effort with unresolved decisions across sessions | `wayfinder`; read the live map, then claim one unblocked, unassigned child. Route by its actual type label. |
-| Stress-test an idea or resolve a human decision | `grilling` with `domain-modeling` for decision tickets and confirmed terms/ADRs. `grill-with-docs` explicitly combines both. Wait for the user's answers before resolving decisions. |
+| Stress-test an idea or resolve a human decision | `grilling` with `domain-modeling` for decision tickets and confirmed terms/ADRs. Wait for the user's answers before resolving decisions. |
 | Turn agreed discussion into a build specification | `to-spec`; synthesize existing decisions and confirm the test seam before publication. |
 | Break an agreed spec into implementation work | `to-tickets`; confirm the proposed vertical slices before publication and preserve native blockers. |
 | Implement a defined spec or ticket | `implement`; for tracker work, claim one unblocked child and skip aggregate parents. Use `tdd` at agreed seams and `code-review` before handoff. A direct small fix needs no new planning map or ticket. |
 | Test-first behavior or integration tests | `tdd`; reuse already agreed seams, confirm a new seam before writing tests. |
-| Bug, failure, or performance regression | `debug-mantra` silently by default; recite only on request. Add `diagnosing-bugs` for a harder feedback loop, minimization, or regression work. Share one repro and experiment ledger. |
+| Bug, failure, or performance regression | `diagnosing-bugs`; build a tight red-capable repro loop, minimize, rank falsifiable hypotheses, and verify the regression fix. |
 | Review intent, a plan, or end-to-end correctness | `scrutinize`; trace the real path and consider a simpler solution. |
 | Review a branch, PR, or code diff against standards and spec | `code-review`; pin the Git base and review scope before its two parallel reviews. For work in progress, include staged, unstaged, and new files. Avoid a second full review with the same purpose. |
 | Design, build, critique, audit, or polish an interface | `impeccable` leads; use Operate mode for the practice app and load only the relevant playbook. |
-| Study a visual reference or explore distinctive visual structure | `hallmark` supports the design lead, or leads when explicitly requested. Preserve the agreed design system. Audit is read-only; study precedes adopting a design. |
 | Targeted typography, palette, touch, responsive, accessibility, or stack question | `ui-ux-pro-max` supports the design lead with a focused search; verify result relevance before applying it. |
 | Design module interfaces, deepen modules, or choose a test seam | `codebase-design` as a reference; load its deeper workflows only when needed. |
 | Change terminology, a glossary, or an ADR | `domain-modeling`; record confirmed decisions using its formats. |
-| Research external facts or documented capabilities | `research`; delegate as instructed and save findings with primary-source citations. Facts do not decide user preferences. |
-| Explore a design question with a runnable artifact | `prototype`; choose logic or UI explicitly and keep the artifact clearly separate from production readiness. |
-| Document a significant fixed bug / RCA | `post-mortem` when requested, after the repro, cause, fix, and validation are known. |
 | Write a PR body | `pr`; describe the final change and actual validation evidence. |
 | Prepare context for another agent/session | `handoff`; save in the OS temporary directory, link existing artifacts, and name suggested skills. |
 | Write or edit AGENTS.md, CLAUDE.md, or skills | `writing-for-agents`; for skill authoring also read its SKILL-MECHANICS.md. |
-| Find a missing capability | `find-skills` for discovery; verify candidates before recommending them. Installation requires a request for installation. |
-| Configure or repair tracker/domain prerequisites | `setup-matt-pocock-skills` when requested; inspect existing setup before changing it. |
 
 ### Repository adapters and completion
 
 - For Notion work, read `docs/agents/issue-tracker.md` before API access. It owns
   Hoop's tracker schema, triage vocabulary, and native relationships; dated task
   snapshots require live verification.
-- Some imported skills mention Cafe Family. Apply Hoop's context and these
-  repository rules. For `ask-matt`, this section replaces the absent
-  `docs/skills.md`; use the tracker doc instead of its absent
-  `docs/agents/triage-labels.md`. Its optional `task-observer` is not installed.
 - Explicit user instructions and repository rules override conflicting skill
   defaults. A skill never expands authorization to unrelated tracker writes,
   setup, commits, pushes, or publication. Preserve existing user approvals.

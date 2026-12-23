@@ -4,9 +4,9 @@
  */
 
 import * as ort from 'onnxruntime-web/all';
+import { computeContainment, computeIoU } from '../detections.js';
 
-// Configure WebAssembly paths & environment for worker context
-ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.29.0/dist/';
+// The runtime's .wasm ships with the app (bundled by Vite), so no CDN is needed
 ort.env.wasm.numThreads = 1; // 1 Thread is optimal for WASM in browser (avoids thread context-switch overhead)
 ort.env.wasm.simd = true;
 
@@ -44,6 +44,42 @@ function initCanvas(size) {
 
 initCanvas(640);
 
+/**
+ * Create a session and run it once. The first run compiles shaders, which can
+ * outlast the inference watchdog, and it exposes providers that load but cannot run.
+ */
+async function openSession(provider) {
+  const candidate = await ort.InferenceSession.create(modelPath, {
+    executionProviders: [provider],
+    graphOptimizationLevel: 'all',
+  });
+  let tensor = null;
+  let results = null;
+
+  try {
+    // Dynamically detect model input resolution (e.g. 384x384 vs 640x640)
+    let detectedSize = 640;
+    const inputName = candidate.inputNames[0];
+    const dims = candidate.inputMetadata?.[inputName]?.dimensions;
+    if (dims && typeof dims[2] === 'number' && dims[2] > 0) {
+      detectedSize = dims[2];
+    } else if (modelPath.includes('384')) {
+      detectedSize = 384;
+    }
+    initCanvas(detectedSize);
+
+    tensor = new ort.Tensor('float32', cachedFloatArray, [1, 3, inputSize, inputSize]);
+    results = await candidate.run({ [inputName]: tensor });
+    return candidate;
+  } catch (err) {
+    await candidate.release().catch(() => {});
+    throw err;
+  } finally {
+    tensor?.dispose();
+    Object.values(results || {}).forEach((result) => result.dispose());
+  }
+}
+
 self.onmessage = async (e) => {
   const { type, data, id } = e.data;
 
@@ -58,35 +94,17 @@ self.onmessage = async (e) => {
         // Attempt WebGPU first for 10x hardware acceleration, with graceful fallback to WASM
         try {
           console.log('[ONNX Worker] 🚀 Attempting WebGPU Hardware Acceleration...');
-          session = await ort.InferenceSession.create(modelPath, {
-            executionProviders: ['webgpu'],
-            graphOptimizationLevel: 'all',
-          });
+          session = await openSession('webgpu');
           console.log('[ONNX Worker] ✅ WebGPU Execution Provider successfully initialized!');
         } catch (gpuErr) {
           console.warn('[ONNX Worker] ⚠️ WebGPU unavailable, falling back to CPU WASM:', gpuErr);
-          session = await ort.InferenceSession.create(modelPath, {
-            executionProviders: ['wasm'],
-            graphOptimizationLevel: 'all',
-          });
+          session = await openSession('wasm');
           console.log('[ONNX Worker] 💻 Fallback to CPU WASM SIMD active.');
         }
 
-        // Dynamically detect model input resolution (e.g. 384x384 vs 640x640)
-        let detectedSize = 640;
-        if (session && session.inputNames && session.inputNames.length > 0) {
-          const inputMeta = session.inputMetadata ? session.inputMetadata[session.inputNames[0]] : null;
-          const dims = inputMeta?.dimensions;
-          if (dims && dims[2] && typeof dims[2] === 'number' && dims[2] > 0) {
-            detectedSize = dims[2];
-          } else if (modelPath.includes('384')) {
-            detectedSize = 384;
-          }
-        }
-        initCanvas(detectedSize);
-        console.log(`[ONNX Worker] Initialized model with inputSize: ${detectedSize}x${detectedSize}`);
+        console.log(`[ONNX Worker] Initialized model with inputSize: ${inputSize}x${inputSize}`);
 
-        self.postMessage({ type: 'INIT_SUCCESS', id, modelPath, inputSize: detectedSize });
+        self.postMessage({ type: 'INIT_SUCCESS', id, modelPath, inputSize });
       } catch (err) {
         console.error('[ONNX Worker] Session load failed:', err);
         self.postMessage({ type: 'INIT_ERROR', id, error: err.message });
@@ -333,35 +351,4 @@ function applyNMS(boxes) {
   }
 
   return selected;
-}
-
-function computeIoU(b1, b2) {
-  const x1 = Math.max(b1.x, b2.x);
-  const y1 = Math.max(b1.y, b2.y);
-  const x2 = Math.min(b1.x + b1.width, b2.x + b2.width);
-  const y2 = Math.min(b1.y + b1.height, b2.y + b2.height);
-
-  const interW = Math.max(0, x2 - x1);
-  const interH = Math.max(0, y2 - y1);
-  const interArea = interW * interH;
-  if (interArea <= 0) return 0;
-
-  const area1 = b1.width * b1.height;
-  const area2 = b2.width * b2.height;
-  return interArea / (area1 + area2 - interArea);
-}
-
-function computeContainment(b1, b2) {
-  const x1 = Math.max(b1.x, b2.x);
-  const y1 = Math.max(b1.y, b2.y);
-  const x2 = Math.min(b1.x + b1.width, b2.x + b2.width);
-  const y2 = Math.min(b1.y + b1.height, b2.y + b2.height);
-
-  const interW = Math.max(0, x2 - x1);
-  const interH = Math.max(0, y2 - y1);
-  const interArea = interW * interH;
-  if (interArea <= 0) return 0;
-
-  const minArea = Math.min(b1.width * b1.height, b2.width * b2.height);
-  return interArea / minArea;
 }

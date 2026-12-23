@@ -296,6 +296,15 @@
           <input type="range" id="confidence-slider" min="10" max="90" value="35" class="range-slider" />
         </section>
 
+        <section class="settings-section" id="section-scoring">
+          <label for="scoring-mode-select" data-i18n="scoringMode">กฎนับคะแนน</label>
+          <select id="scoring-mode-select" class="select-input" aria-describedby="scoring-mode-help">
+            <option value="baseline" data-i18n="scoringBaseline">กฎเดิม (ค่าเริ่มต้น)</option>
+            <option value="two-gate" data-i18n="scoringTwoGate" disabled>twoGate + Local ROI กว้าง (ทดลอง)</option>
+          </select>
+          <p id="scoring-mode-help" class="row-desc" data-i18n="scoringHelp">ใช้ทีละกฎ ไม่รันคู่ขนาน โหมดทดลองต้องโหลด Local ONNX และยืนยันกรอบห่วงเอง เปลี่ยนกฎแล้วจะพักการนับโดยเก็บคะแนนไว้ เปิดแอปใหม่กลับกฎเดิม</p>
+        </section>
+
         <!-- Target / Rim Section -->
         <section class="settings-section" id="section-rim-roi">
           <div class="section-title-wrap">
@@ -387,7 +396,7 @@
                 <span class="model-name">Local ONNX (Swish-Vision)</span>
                 <span class="badge-tag tag-offline" data-i18n="defaultModel">ค่าเริ่มต้น</span>
               </div>
-              <p class="row-desc" data-i18n="guideSwish">ตัวเริ่มต้น 11.7 MB ตรวจจับลูกบาสและห่วงบนอุปกรณ์ผ่าน WebGPU หรือ WASM ไม่ต้องใช้ API Key แต่ยังต้องโหลด runtime จาก CDN</p>
+              <p class="row-desc" data-i18n="guideSwish">ตัวเริ่มต้น 11.7 MB ตรวจจับลูกบาสและห่วงบนอุปกรณ์ผ่าน WebGPU หรือ WASM ไม่ต้องใช้ API Key ไฟล์โมเดลและ runtime มากับแอป</p>
             </div>
 
             <div class="model-row">

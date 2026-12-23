@@ -89,4 +89,41 @@ try {
   Date.now = originalNow;
 }
 
+console.log('--- TEST 6: Auto rim follows a moved camera but ignores brief or moving false rims ---');
+Date.now = () => now;
+try {
+  const autoRim = x => ({ class: 'rim', bbox: { x, y: 100, width: 80, height: 20 } });
+  const shoot = (tracker, x) => {
+    let baskets = 0;
+    for (let y = 30; y <= 190; y += 16) {
+      now += 40;
+      if (tracker.update(autoRim(x), { class: 'ball', bbox: { x: x + 30, y, width: 20, height: 20 } })) baskets++;
+    }
+    now += 2100;
+    return baskets;
+  };
+  const hold = (tracker, xAt, ms) => {
+    for (let t = 0; t < ms; t += 100) { now += 100; tracker.update(autoRim(xAt(t)), null); }
+  };
+  for (const mode of ['baseline', 'two-gate']) {
+    const moved = new ShotTracker();
+    moved.setMode(mode);
+    assert.strictEqual(shoot(moved, 100), 1);
+    hold(moved, () => 400, 1500);
+    assert.strictEqual(shoot(moved, 400), 1, `${mode}: a steadily detected new rim position must score`);
+
+    const distracted = new ShotTracker();
+    distracted.setMode(mode);
+    assert.strictEqual(shoot(distracted, 100), 1);
+    hold(distracted, () => 400, 500);
+    hold(distracted, () => 100, 200);
+    hold(distracted, () => 400, 500);
+    hold(distracted, t => 400 + t / 4, 1500);
+    assert.strictEqual(distracted.lastKnownRimBox.x, 100, `${mode}: brief or moving false rims must not move the anchor`);
+    assert.strictEqual(shoot(distracted, 100), 1);
+  }
+} finally {
+  Date.now = originalNow;
+}
+
 console.log('--- ALL MATH & LOGIC TESTS PASSED ---');

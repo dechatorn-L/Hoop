@@ -72,6 +72,7 @@ test('ROI Turbo crops Roboflow frames from the app loop and restores source coor
   const result = await page.evaluate(async () => {
     const { ObjectDetector } = await import('/src/detector.js');
     const detector = app.detector = new ObjectDetector();
+    await detector._loadRoboflowEngine();
     detector.isLoaded = true;
     detector.roboflowWorkerId = 'controlled-worker';
     app.ui.setManualRimRoi({ x: 300, y: 200, width: 80, height: 20 });
@@ -121,6 +122,82 @@ test('ROI Turbo crops Roboflow frames from the app loop and restores source coor
     bitmapClosed: true,
     fallbackBox: { x: 40, y: 25, width: 20, height: 10 },
   });
+});
+
+test('switching to twoGate uses wide ROI in the existing Local worker and preserves score and cooldown', async () => {
+  await setupPractice();
+  const result = await page.evaluate(async () => {
+    const { ObjectDetector } = await import('/src/detector.js');
+    app.detector = new ObjectDetector();
+    await app.loadActiveModel({ modelType: 'local-onnx-swish' });
+    app.tracker.score = app.ui.currentScore = 7;
+    app.ui.setScore(7);
+    const workersBefore = workerInstances.length;
+    const select = document.getElementById('scoring-mode-select');
+    select.value = 'two-gate';
+    select.dispatchEvent(new Event('change'));
+    const paused = app.practiceState === 'paused';
+    app.togglePractice();
+    const crops = [];
+    window.createImageBitmap = async (_source, ...crop) => { crops.push(crop); return { close() {} }; };
+    const worker = workerInstances.at(-1), post = worker.postMessage.bind(worker);
+    const observations = [50, 125]; // Crop-local top edges: source centers 80, 155.
+    worker.postMessage = message => {
+      post(message);
+      if (message.type === 'INFER_FRAME') {
+        const y = observations.shift();
+        queueMicrotask(() => worker.emit({ type: 'INFER_RESULT', id: message.id,
+          detections: y === undefined ? [] : [{ class: 'ball', bbox: { x: 130, y, width: 20, height: 20 }, confidence: 0.9 }] }));
+      }
+    };
+    for (let frame = 0; frame < 4; frame++) {
+      clock += 100;
+      app.mainLoop();
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    const request = worker.messages.filter(message => message.type === 'INFER_FRAME').at(-1);
+    const cooldown = app.tracker.cooldownEndTime;
+    const score = app.tracker.getScore();
+    const display = app.ui.currentScore;
+    select.value = 'baseline';
+    select.dispatchEvent(new Event('change'));
+    worker.emit({ type: 'INFER_RESULT', id: request.id, detections: [{ class: 'made basket' }] });
+    const result = { paused, score, display, plays: services.sound.plays,
+      crops, dimensions: [request.data.originalWidth, request.data.originalHeight],
+      sameWorkers: workerInstances.length === workersBefore,
+      switchedBack: app.tracker.mode === 'baseline' && app.practiceState === 'paused',
+      cooldownKept: app.tracker.cooldownEndTime === cooldown,
+      staleCleared: app.detector.onnxDetector.lastDetections.length === 0 };
+    app.detector.onnxDetector.dispose();
+    return result;
+  });
+  assert.deepEqual(result, { paused: true, score: 8, display: 8, plays: 1,
+    crops: Array.from({ length: 4 }, () => [0, 20, 320, 180]), dimensions: [320, 180],
+    sameWorkers: true, switchedBack: true, cooldownKept: true, staleCleared: true });
+});
+
+test('experimental scoring requires a manual rim and returns to baseline for a custom API model', async () => {
+  await setupPractice();
+  const result = await page.evaluate(async () => {
+    const { ObjectDetector } = await import('/src/detector.js');
+    app.detector = new ObjectDetector();
+    await app.detector._loadRoboflowEngine();
+    await app.loadActiveModel({ modelType: 'local-onnx-swish' });
+    app.setScoringMode('two-gate');
+    app.ui.clearManualRimRoi();
+    app.togglePractice();
+    const needsManualRim = app.practiceState !== 'practice' && !app.canPractice;
+    app.ui.setManualRimRoi({ x: 100, y: 100, width: 80, height: 20 });
+    app.detector.roboflowEngine.startWorkerByModelId = async () => 'controlled-api-worker';
+    await app.loadActiveModel({ modelType: 'roboflow-custom', customModelId: 'test/1', customApiKey: 'rf_controlled-key' });
+    const resetToBaseline = app.tracker.mode === 'baseline';
+    app.setScoringMode('two-gate');
+    const rejectedApiMode = app.tracker.mode === 'baseline';
+    const optionDisabled = document.querySelector('#scoring-mode-select [value="two-gate"]').disabled;
+    app.detector.onnxDetector.dispose();
+    return { needsManualRim, resetToBaseline, rejectedApiMode, optionDisabled };
+  });
+  assert.deepEqual(result, { needsManualRim: true, resetToBaseline: true, rejectedApiMode: true, optionDisabled: true });
 });
 
 test('only observed ball movement scores; render extrapolation cannot score', async () => {
@@ -255,6 +332,170 @@ test('fatal inference errors and watchdogs replace workers and reject late resul
   assert.deepEqual(result, { recovered: true, lateDetections: 0, watchdogRecovered: true, terminated: true });
 });
 
+test('repeated inference failures stop the model and surface the error; a success resets the count', async () => {
+  const result = await page.evaluate(async () => {
+    const { OnnxWorkerDetector } = await import('/src/onnx-worker-detector.js');
+    const video = { readyState: 4, videoWidth: 640, videoHeight: 480 };
+    const infer = async (detector, reply) => {
+      detector.lastInferenceTime = -Infinity;
+      await detector.detect(video);
+      const worker = workerInstances.at(-1);
+      worker.emit({ type: 'INFER_RESULT', id: worker.messages.at(-1).id, detections: [], ...reply });
+    };
+    const failing = new OnnxWorkerDetector();
+    await failing.loadModel();
+    await infer(failing, { error: 'Device lost' });
+    await infer(failing, { error: 'Device lost' });
+    await infer(failing, {});
+    await infer(failing, { error: 'Device lost' });
+    await infer(failing, { error: 'Device lost' });
+    const survivesIsolatedErrors = failing.isReady();
+    await infer(failing, { error: 'Device lost' });
+    const surfaced = await failing.detect(video).then(() => null, error => error.message);
+
+    const before = workerInstances.length;
+    const stalling = new OnnxWorkerDetector();
+    stalling.watchdogTimeoutMs = 10;
+    await stalling.loadModel();
+    let stalled = null;
+    for (let i = 0; i < 20 && !stalled; i++) {
+      stalling.lastInferenceTime = -Infinity;
+      await stalling.detect(video).catch(error => { stalled = error.message; });
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    const loads = workerInstances.length - before;
+    await stalling.loadModel();
+    const retryReady = stalling.isReady();
+    stalling.dispose();
+    return { survivesIsolatedErrors, surfaced, stalled, loads, retryReady };
+  });
+  assert.deepEqual(result, { survivesIsolatedErrors: true, surfaced: 'Device lost', stalled: 'Worker inference timed out', loads: 3, retryReady: true });
+});
+
+test('a failed frame does not stop the render loop', async () => {
+  await setupPractice();
+  const scheduled = await page.evaluate(() => {
+    let frames = 0;
+    window.requestAnimationFrame = () => ++frames;
+    app.ui.drawDetections = () => { throw new Error('draw failed'); };
+    try { app.mainLoop(); } catch {}
+    return frames;
+  });
+  assert.equal(scheduled, 1);
+});
+
+test('a Roboflow model that keeps failing pauses practice and shows the error; a success resets the count', async () => {
+  await setupPractice();
+  const result = await page.evaluate(async () => {
+    const { ObjectDetector } = await import('/src/detector.js');
+    const detector = app.detector = new ObjectDetector();
+    await detector._loadRoboflowEngine();
+    detector.isLoaded = true;
+    detector.roboflowWorkerId = 'controlled-worker';
+    let broken = true;
+    detector.roboflowEngine.infer = async () => { if (broken) throw new Error('Worker lost'); return []; };
+    const frames = async count => {
+      for (let i = 0; i < count; i++) {
+        detector.lastInferenceTime = -Infinity;
+        app.mainLoop();
+        for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+      }
+    };
+    await frames(4);
+    broken = false;
+    await frames(1);
+    broken = true;
+    await frames(4);
+    const survivesIsolatedErrors = app.modelReady && app.practiceState === 'practice';
+    await frames(1);
+    return { survivesIsolatedErrors, modelReady: app.modelReady, state: app.practiceState, detail: app.modelError?.params.detail };
+  });
+  assert.deepEqual(result, { survivesIsolatedErrors: true, modelReady: false, state: 'paused', detail: 'Worker lost' });
+});
+
+test('a camera that opens without sending a picture reports an error and releases the stream', async () => {
+  const result = await page.evaluate(async () => {
+    const { CameraManager } = await import('/src/camera.js');
+    const stream = document.createElement('canvas').captureStream();
+    navigator.mediaDevices.getUserMedia = async () => stream;
+    const setTimer = window.setTimeout;
+    window.setTimeout = (fn, ms, ...args) => setTimer(fn, ms >= 5000 ? 20 : ms, ...args);
+    const outcomes = [];
+    for (const readyState of [0, 4]) { // No metadata, then metadata but playback never starts
+      const video = document.createElement('video');
+      Object.defineProperties(video, { readyState: { value: readyState }, srcObject: { writable: true, value: null } });
+      video.play = () => new Promise(() => {});
+      const camera = new CameraManager(video);
+      let type = null;
+      camera.onError(error => { type = error.type; });
+      const opened = await Promise.race([camera.start(), new Promise(resolve => setTimer(resolve, 300, 'still waiting'))]);
+      outcomes.push({ opened, type, released: camera.currentStream === null });
+    }
+    return { outcomes, trackState: stream.getVideoTracks()[0].readyState };
+  });
+  const timedOut = { opened: null, type: 'TIMEOUT', released: true };
+  assert.deepEqual(result, { outcomes: [timedOut, timedOut], trackState: 'ended' });
+});
+
+test('the camera picker follows the camera the browser actually opened', async () => {
+  const result = await page.evaluate(async () => {
+    const { CameraManager } = await import('/src/camera.js');
+    const stream = document.createElement('canvas').captureStream();
+    stream.getVideoTracks()[0].getSettings = () => ({ deviceId: 'rear' });
+    navigator.mediaDevices.getUserMedia = async () => stream;
+    const video = document.createElement('video');
+    Object.defineProperty(video, 'readyState', { value: 4 });
+    video.play = async () => {};
+    const camera = new CameraManager(video);
+    await camera.start();
+    const opened = camera.currentDeviceId;
+    stream.getVideoTracks()[0].getSettings = () => ({});
+    await camera.start('requested');
+    return { opened, fallback: camera.currentDeviceId };
+  });
+  assert.deepEqual(result, { opened: 'rear', fallback: 'requested' });
+});
+
+test('an uploaded sound can be picked again after a built-in one and replaces the previous upload', async () => {
+  const result = await page.evaluate(async () => {
+    const { HoopCounterApp } = await import('/src/main.js');
+    const app = new HoopCounterApp({ camera: { onError() {} }, detector: {} });
+    await app.init();
+    let plays = 0;
+    app.sound.playScoreSound = () => { plays++; };
+    const until = async ready => { for (let i = 0; i < 100 && !ready(); i++) await new Promise(resolve => setTimeout(resolve, 20)); };
+    const pick = async value => {
+      const radio = document.querySelector(`input[name="sound-choice"][value="${value}"]`);
+      const previous = app.sound.activeSoundId;
+      radio.checked = true;
+      radio.dispatchEvent(new Event('change'));
+      await new Promise(resolve => setTimeout(resolve, 50));
+      return app.sound.activeSoundId === previous ? 'unchanged' : app.sound.sounds.get(app.sound.activeSoundId)?.name;
+    };
+    const upload = async name => {
+      const wav = new DataView(new ArrayBuffer(844));
+      const text = (offset, value) => [...value].forEach((char, i) => wav.setUint8(offset + i, char.charCodeAt(0)));
+      text(0, 'RIFF'); wav.setUint32(4, 836, true); text(8, 'WAVEfmt '); wav.setUint32(16, 16, true);
+      wav.setUint16(20, 1, true); wav.setUint16(22, 1, true); wav.setUint32(24, 8000, true); wav.setUint32(28, 16000, true);
+      wav.setUint16(32, 2, true); wav.setUint16(34, 16, true); text(36, 'data'); wav.setUint32(40, 800, true);
+      const files = new DataTransfer();
+      files.items.add(new File([wav.buffer], `${name}.wav`, { type: 'audio/wav' }));
+      app.ui.customSoundFile.files = files.files;
+      app.ui.customSoundFile.dispatchEvent(new Event('change'));
+      await until(() => app.sound.sounds.get(app.sound.activeSoundId)?.name === name);
+    };
+    await app._initSound();
+    const beforeUpload = await pick('custom');
+    const playsBeforeUpload = plays;
+    await upload('first');
+    await upload('second');
+    await pick('swish');
+    const pickedAgain = await pick('custom');
+    return { beforeUpload, playsBeforeUpload, pickedAgain, customCount: app.sound.getAvailableSounds().filter(sound => sound.isCustom).length };
+  });
+  assert.deepEqual(result, { beforeUpload: 'unchanged', playsBeforeUpload: 0, pickedAgain: 'second', customCount: 1 });
+});
+
 test('zero workers cannot report successful model initialization', async () => {
   const result = await page.evaluate(async () => {
     const { OnnxWorkerDetector } = await import('/src/onnx-worker-detector.js');
@@ -303,6 +544,7 @@ test('Roboflow workers are stopped when switching to ONNX; inference rate update
   const result = await page.evaluate(async () => {
     const { ObjectDetector } = await import('/src/detector.js');
     const detector = new ObjectDetector();
+    await detector._loadRoboflowEngine();
     const stopped = [];
     detector.roboflowEngine.startWorkerByModelId = async () => 'custom-worker';
     detector.roboflowEngine.stopWorker = async id => { stopped.push(id); };

@@ -6,6 +6,9 @@
 
 import { DEFAULT_CONFIG } from './config.js';
 
+// Starts after the permission prompt, so it only measures the camera itself
+const PICTURE_TIMEOUT_MS = 10000;
+
 export class CameraManager {
   /**
    * @param {HTMLVideoElement} videoElement - Target <video> DOM element
@@ -147,30 +150,36 @@ export class CameraManager {
     }
 
     this.currentStream = stream;
-    this.currentDeviceId = deviceId;
+    // Without a requested id the browser picks the camera, so ask the track which one opened
+    this.currentDeviceId = stream.getVideoTracks()[0]?.getSettings().deviceId || deviceId;
     this.video.srcObject = stream;
     this.video.setAttribute('playsinline', 'true');
     this.video.setAttribute('autoplay', 'true');
     this.video.muted = true;
 
-    return new Promise((resolve) => {
-      const onLoaded = async () => {
-        this.video.removeEventListener('loadedmetadata', onLoaded);
-        try {
-          await this.video.play();
-        } catch (playErr) {
-          console.warn('[CameraManager] Autoplay was prevented, waiting for user interaction:', playErr);
-        }
-        this._emitReady();
-        resolve(this.currentStream);
-      };
-
-      if (this.video.readyState >= 1) {
-        onLoaded();
-      } else {
-        this.video.addEventListener('loadedmetadata', onLoaded);
+    const playing = (async () => {
+      if (this.video.readyState < 1) {
+        await new Promise((resolve) => this.video.addEventListener('loadedmetadata', resolve, { once: true }));
       }
-    });
+      try {
+        await this.video.play();
+      } catch (playErr) {
+        console.warn('[CameraManager] Autoplay was prevented, waiting for user interaction:', playErr);
+      }
+    })();
+    const timedOut = await Promise.race([
+      playing,
+      new Promise((resolve) => setTimeout(resolve, PICTURE_TIMEOUT_MS, true)),
+    ]);
+    if (timedOut) {
+      this.stop();
+      const msg = 'กล้องเปิดแล้วแต่ไม่มีภาพส่งมา';
+      this._emitError('TIMEOUT', msg, new Error(msg));
+      return null;
+    }
+
+    this._emitReady();
+    return this.currentStream;
   }
 
   /**

@@ -3,6 +3,9 @@
  * Implements 5-state tracking: IDLE -> TRACKING -> BALL_ABOVE -> SCORED -> COOLDOWN -> IDLE
  */
 
+import { computeContainment, computeIoU } from './detections.js';
+import { TwoGateCrossing } from './two-gate-crossing.js';
+
 export class ShotTracker {
   /**
    * @param {Object} [config={}] Configuration options
@@ -13,6 +16,8 @@ export class ShotTracker {
     this.config = config;
     this.score = 0;
     this.canUndoScore = false;
+    this.mode = 'baseline';
+    this.twoGate = new TwoGateCrossing();
     this.state = 'IDLE'; // IDLE, TRACKING, BALL_ABOVE, SCORED, COOLDOWN
 
     this.scoreCooldownMs = config.scoreCooldownMs ?? 2000;
@@ -25,20 +30,20 @@ export class ShotTracker {
     this.trackingTimeoutMs = 1500; // Return to IDLE if ball lost for > 1.5s
     this.lastKnownRimBox = null;
     this.lastKnownRimTime = 0;
+    this.rimCandidate = null; // Possible new rim position: { box, since, hits }
   }
 
   /**
    * Update tracker with rim and ball detections
-   * Supports either (rimDetection, ballDetection, madeBasketDetection) or single detections array
-   * @param {Object|Array} rimOrDetections Rim detection object or array of detections
-   * @param {Object} [ballDetection] Ball detection object
-   * @param {Object} [madeBasketDetection] Made basket detection object (optional)
+   * @param {Object|null} rim Rim detection
+   * @param {Object|null} [ball] Ball detection
+   * @param {Object|null} [madeBasket] Made basket detection
    * @returns {boolean} True if a score occurred in this frame
    */
-  update(rimOrDetections, ballDetection, madeBasketDetection) {
+  update(rim, ball, madeBasket) {
     const now = Date.now();
 
-    if ((this.state === 'TRACKING' || this.state === 'BALL_ABOVE' || this.state === 'BALL_ENTERING') && now - this.lastSeenTime > this.trackingTimeoutMs) {
+    if ((this.state === 'TRACKING' || this.state === 'BALL_ABOVE') && now - this.lastSeenTime > this.trackingTimeoutMs) {
       this._transitionTo('IDLE');
       this.previousBallCenterY = null;
       this.previousBallCenterX = null;
@@ -55,36 +60,14 @@ export class ShotTracker {
       }
     }
 
-    // Extract rim, ball, and made basket detections
-    let rim = null;
-    let ball = null;
-    let madeBasket = madeBasketDetection || null;
-
-    if (Array.isArray(rimOrDetections)) {
-      const detections = rimOrDetections;
-      rim = detections.find(d => {
-        if (!d || !d.class) return false;
-        const c = d.class.toLowerCase().trim();
-        if (c.includes('ball') || c.includes('made')) return false;
-        return c === '1' || c.includes('rim') || c.includes('hoop') || c.includes('backboard') || c === 'basket';
-      }) || null;
-      ball = detections.find(d => d.class && (d.class === '2' || d.class.toLowerCase().includes('ball'))) || null;
-      if (!madeBasket) {
-        madeBasket = detections.find(d => d.class && d.class.toLowerCase().includes('made')) || null;
-      }
-    } else {
-      rim = rimOrDetections || null;
-      ball = ballDetection || null;
-    }
-
     const isManualRim = !!(rim && rim.isManual);
     let rimBox = rim ? (rim.bbox || rim) : null;
     const ballBox = ball ? (ball.bbox || ball) : null;
 
     // 1. If NOT a manual pinned rim: run Anti-Confusion Filter
     if (!isManualRim && rimBox && ballBox) {
-      const iou = this._computeIoU(rimBox, ballBox);
-      const containment = this._computeContainment(rimBox, ballBox);
+      const iou = computeIoU(rimBox, ballBox);
+      const containment = computeContainment(rimBox, ballBox);
       if (iou > 0.30 || containment > 0.40) {
         // The detector confused the ball in player's hand for a rim!
         rimBox = null;
@@ -97,12 +80,18 @@ export class ShotTracker {
       this.lastKnownRimTime = now;
     } else if (rimBox) {
       if (this.lastKnownRimBox) {
-        const dx = Math.abs((rimBox.x + rimBox.width / 2) - (this.lastKnownRimBox.x + this.lastKnownRimBox.width / 2));
-        const dy = Math.abs((rimBox.y + rimBox.height / 2) - (this.lastKnownRimBox.y + this.lastKnownRimBox.height / 2));
         // If rim suddenly jumped > 100px in one frame (e.g. following moving hand), reject the jump
-        if (dx > 100 || dy > 100) {
-          rimBox = this.lastKnownRimBox;
+        // until it holds still there long enough to be a moved camera.
+        if (this._centerDistance(rimBox, this.lastKnownRimBox) > 100) {
+          if (this._isSteadyNewRim(rimBox, now)) {
+            this.clearTrajectory(); // The old trajectory was measured against the old rim
+            this.lastKnownRimBox = rimBox;
+            this.lastKnownRimTime = now;
+          } else {
+            rimBox = this.lastKnownRimBox;
+          }
         } else {
+          this.rimCandidate = null;
           // Smooth rim position (EMA)
           this.lastKnownRimBox = {
             x: this.lastKnownRimBox.x * 0.7 + rimBox.x * 0.3,
@@ -119,6 +108,15 @@ export class ShotTracker {
     } else if (this.lastKnownRimBox && (now - this.lastKnownRimTime < 15000)) {
       // Use cached stationary rim if seen recently
       rimBox = this.lastKnownRimBox;
+    }
+
+    if (this.mode === 'two-gate') {
+      if (!this.twoGate.update(rimBox, ballBox, now)) return false;
+      this.score++;
+      this.canUndoScore = true;
+      this.cooldownEndTime = now + this.scoreCooldownMs;
+      this._transitionTo('COOLDOWN');
+      return true;
     }
 
     // 3. Direct Made Basket Trigger (SOTA event trigger for models with 'made basket' class)
@@ -224,40 +222,29 @@ export class ShotTracker {
   }
 
   /**
-   * Compute Intersection over Union
+   * Largest per-axis distance between two box centers
    * @private
    */
-  _computeIoU(b1, b2) {
-    const x1 = Math.max(b1.x, b2.x);
-    const y1 = Math.max(b1.y, b2.y);
-    const x2 = Math.min(b1.x + b1.width, b2.x + b2.width);
-    const y2 = Math.min(b1.y + b1.height, b2.y + b2.height);
-
-    const intersectionArea = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
-    if (intersectionArea <= 0) return 0;
-
-    const area1 = b1.width * b1.height;
-    const area2 = b2.width * b2.height;
-    const unionArea = area1 + area2 - intersectionArea;
-
-    return unionArea > 0 ? intersectionArea / unionArea : 0;
+  _centerDistance(b1, b2) {
+    return Math.max(
+      Math.abs((b1.x + b1.width / 2) - (b2.x + b2.width / 2)),
+      Math.abs((b1.y + b1.height / 2) - (b2.y + b2.height / 2)),
+    );
   }
 
   /**
-   * Compute Containment Ratio
+   * True once a rim has been detected at the same new place for 1s.
+   * The hit count stops two stray detections 1s apart from moving the anchor.
    * @private
    */
-  _computeContainment(b1, b2) {
-    const x1 = Math.max(b1.x, b2.x);
-    const y1 = Math.max(b1.y, b2.y);
-    const x2 = Math.min(b1.x + b1.width, b2.x + b2.width);
-    const y2 = Math.min(b1.y + b1.height, b2.y + b2.height);
-
-    const intersectionArea = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
-    if (intersectionArea <= 0) return 0;
-
-    const minArea = Math.min(b1.width * b1.height, b2.width * b2.height);
-    return minArea > 0 ? intersectionArea / minArea : 0;
+  _isSteadyNewRim(box, now) {
+    const candidate = this.rimCandidate;
+    if (!candidate || this._centerDistance(box, candidate.box) > candidate.box.width / 2) {
+      this.rimCandidate = { box, since: now, hits: 1 };
+      return false;
+    }
+    candidate.hits++;
+    return candidate.hits >= 3 && now - candidate.since >= 1000;
   }
 
   /**
@@ -282,6 +269,7 @@ export class ShotTracker {
     this.previousBallCenterX = null;
     this.cooldownEndTime = 0;
     this.lastSeenTime = 0;
+    this.twoGate.clear();
     console.log('[ShotTracker] Tracker reset to IDLE (score = 0)');
   }
 
@@ -293,6 +281,15 @@ export class ShotTracker {
     this.lastSeenTime = 0;
     this.lastKnownRimBox = null;
     this.lastKnownRimTime = 0;
+    this.rimCandidate = null;
+    this.twoGate.clear();
+  }
+
+  /** Switch only the scoring rule, retaining score, Undo and cooldown. */
+  setMode(mode) {
+    if (!['baseline', 'two-gate'].includes(mode) || mode === this.mode) return;
+    this.mode = mode;
+    this.clearTrajectory();
   }
 
   /**
@@ -317,15 +314,5 @@ export class ShotTracker {
     this.score--;
     this.canUndoScore = false;
     return true;
-  }
-
-  /**
-   * Set cooldown duration in milliseconds
-   * @param {number} ms Cooldown in milliseconds
-   */
-  setCooldown(ms) {
-    if (typeof ms === 'number' && ms >= 0) {
-      this.scoreCooldownMs = ms;
-    }
   }
 }
