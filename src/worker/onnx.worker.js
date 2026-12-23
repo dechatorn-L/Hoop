@@ -4,10 +4,12 @@
  */
 
 import * as ort from 'onnxruntime-web/all';
+import runtimeUrl from 'onnxruntime-web/ort-wasm-simd-threaded.jsep.wasm?url';
 import { computeContainment, computeIoU } from '../detections.js';
 
-// The runtime's .wasm ships with the app (bundled by Vite), so no CDN is needed
-ort.env.wasm.numThreads = 1; // 1 Thread is optimal for WASM in browser (avoids thread context-switch overhead)
+// The runtime's .wasm ships with the app (bundled by Vite), so no CDN is needed.
+// Threads need a cross-origin isolated page (see the headers in vite.config.js and vercel.json).
+ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, Math.ceil((navigator.hardwareConcurrency || 1) / 2)) : 1;
 ort.env.wasm.simd = true;
 
 const COCO_CLASSES = [
@@ -42,14 +44,34 @@ function initCanvas(size) {
   cachedFloatArray = new Float32Array(3 * inputSize * inputSize);
 }
 
-initCanvas(640);
+/** Download a file, reporting progress so a slow connection is not mistaken for a stalled one. */
+async function download(url, onProgress) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`HTTP ${response.status} when fetching ${url}`);
+  const chunks = [];
+  let received = 0;
+  for (const reader = response.body.getReader(); ;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    received += value.length;
+    onProgress(received);
+  }
+  const bytes = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return bytes;
+}
 
 /**
  * Create a session and run it once. The first run compiles shaders, which can
  * outlast the inference watchdog, and it exposes providers that load but cannot run.
  */
-async function openSession(provider) {
-  const candidate = await ort.InferenceSession.create(modelPath, {
+async function openSession(provider, model) {
+  const candidate = await ort.InferenceSession.create(model, {
     executionProviders: [provider],
     graphOptimizationLevel: 'all',
   });
@@ -80,7 +102,7 @@ async function openSession(provider) {
   }
 }
 
-self.onmessage = async (e) => {
+async function handleMessage(e) {
   const { type, data, id } = e.data;
 
   switch (type) {
@@ -90,15 +112,28 @@ self.onmessage = async (e) => {
         confidenceThreshold = data.confidenceThreshold ?? confidenceThreshold;
         
         console.log(`[ONNX Worker] Loading session: ${modelPath}`);
-        
+
+        let lastReport = 0;
+        let modelBytes = 0;
+        const report = () => {
+          if (performance.now() - lastReport < 200) return;
+          lastReport = performance.now();
+          self.postMessage({ type: 'INIT_PROGRESS', id, modelBytes });
+        };
+        const [model, runtime] = await Promise.all([
+          download(modelPath, received => { modelBytes = received; report(); }),
+          download(runtimeUrl, report),
+        ]);
+        ort.env.wasm.wasmBinary = runtime;
+
         // Attempt WebGPU first for 10x hardware acceleration, with graceful fallback to WASM
         try {
           console.log('[ONNX Worker] 🚀 Attempting WebGPU Hardware Acceleration...');
-          session = await openSession('webgpu');
+          session = await openSession('webgpu', model);
           console.log('[ONNX Worker] ✅ WebGPU Execution Provider successfully initialized!');
         } catch (gpuErr) {
           console.warn('[ONNX Worker] ⚠️ WebGPU unavailable, falling back to CPU WASM:', gpuErr);
-          session = await openSession('wasm');
+          session = await openSession('wasm', model);
           console.log('[ONNX Worker] 💻 Fallback to CPU WASM SIMD active.');
         }
 
@@ -148,7 +183,11 @@ self.onmessage = async (e) => {
       }
       break;
   }
-};
+}
+
+// The production build bundles the runtime into this file, and the runtime starts its threads from
+// the same file. Those threads need their own message handler, so leave it alone there.
+if (!self.name.startsWith('em-pthread')) self.onmessage = handleMessage;
 
 /**
  * Execute preprocessing, ONNX run, and letterbox inverse

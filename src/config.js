@@ -8,6 +8,7 @@ export const MODEL_PRESETS = {
     name: 'Local ONNX: Swish-Vision (ค่าเริ่มต้น · 11.7 MB)',
     provider: 'onnx',
     modelPath: '/models/basketball_swish_yolov8.onnx',
+    sizeBytes: 12267352,
     description: 'ตรวจจับลูกบาสและห่วงบนอุปกรณ์ผ่าน Web Worker ไม่ต้องใช้ API Key',
   },
   'local-onnx-swish-int8': {
@@ -15,6 +16,7 @@ export const MODEL_PRESETS = {
     name: 'Local ONNX: Swish INT8 (⚡ 3.3 MB จิ๋วสุด)',
     provider: 'onnx',
     modelPath: '/models/basketball_swish_yolov8_int8.onnx',
+    sizeBytes: 3356397,
     description: 'โมเดลบีบอัด INT8 ขนาด 3.3 MB ยังไม่ได้ยืนยันผลบนอุปกรณ์จริง',
   },
   'roboflow-custom': {
@@ -35,6 +37,7 @@ export const DEFAULT_CONFIG = {
   inferenceRate: 20,                           // Inference FPS (throttled)
 
   // Shot tracking
+  scoringMode: 'two-gate',                     // Default rule for local models: 'two-gate' or 'baseline'
   scoreCooldownMs: 2000,                       // Cooldown between scores (ms)
   rimProximityFactor: 2.0,                     // Factor of rim width for tracking zone
 

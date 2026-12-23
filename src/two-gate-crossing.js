@@ -1,10 +1,26 @@
-/** Experimental observed entry/exit rule; score, Undo and cooldown belong to ShotTracker. */
+/**
+ * Observed entry/exit rule: the ball drops through the rim plane inside the rim, then
+ * shows up below it, still in line with the net. Score, Undo and cooldown belong to ShotTracker.
+ *
+ * Every limit is a share of the rim width, so distance and resolution do not matter.
+ * shortcut: tuned on simulated shots, recalibrate once labelled real footage exists.
+ */
+const ENTRY_HALF_WIDTH = 0.5;
+const EXIT_DEPTH = 0.35;
+const EXIT_HALF_WIDTH = 0.4;
+const BOUNCE_OUT = 0.25;
+const MAX_GAP_MS = 500;
+const MAX_FALL_MS = 1200;
+// A ball is about half as wide as the rim. A larger one is held near the camera; the low limit
+// leaves room for a rim frame drawn too wide.
+const BALL_TO_RIM = [0.2, 0.8];
+
 export class TwoGateCrossing {
   constructor() { this.clear(); }
 
   clear() {
     this.previous = null;
-    this.entered = false;
+    this.enteredAt = null;
   }
 
   update(rim, ball, now) {
@@ -14,28 +30,33 @@ export class TwoGateCrossing {
       this.clear();
       return false;
     }
-    const current = { x: ball.x + ball.width / 2, y: ball.y + ball.height / 2, width: ball.width, time: now };
+    const size = ball.width / rim.width;
+    if (size < BALL_TO_RIM[0] || size > BALL_TO_RIM[1]) return false;
+
+    const centerX = rim.x + rim.width / 2;
+    // A frame drawn by hand may include the net; the rim itself stays near the top of it
+    const planeY = rim.y + Math.min(rim.height, rim.width * 0.4) / 2;
+    const exitY = planeY + rim.width * EXIT_DEPTH;
+    const current = { x: ball.x + ball.width / 2, y: ball.y + ball.height / 2, time: now };
     const previous = this.previous;
     this.previous = current;
-    if (!previous) return false;
-    // Experimental 500 ms gap matches the isolated two-gate trial; it is not device-calibrated.
-    if (now - previous.time > 500 || current.y <= previous.y) {
-      this.entered = false;
+    if (!previous || now - previous.time > MAX_GAP_MS) {
+      this.enteredAt = null;
       return false;
     }
-    const crossingFits = gateY => {
-      const t = (gateY - previous.y) / (current.y - previous.y);
-      const x = previous.x + (current.x - previous.x) * t;
-      const radius = (previous.width + (current.width - previous.width) * t) / 2;
-      return x - radius >= rim.x && x + radius <= rim.x + rim.width;
-    };
-    if (previous.y < rim.y && current.y >= rim.y) this.entered = crossingFits(rim.y);
-    const lowerGate = rim.y + rim.height + ball.height / 2;
-    if (this.entered && previous.y < lowerGate && current.y >= lowerGate) {
-      const scored = crossingFits(lowerGate);
-      this.clear();
-      return scored;
+
+    const offsetAt = y => Math.abs(previous.x + (current.x - previous.x) * (y - previous.y) / (current.y - previous.y) - centerX);
+    if (previous.y < planeY && current.y >= planeY) {
+      this.enteredAt = offsetAt(planeY) <= rim.width * ENTRY_HALF_WIDTH ? now : null;
     }
-    return false;
+    if (this.enteredAt === null) return false;
+    if (current.y < planeY - rim.width * BOUNCE_OUT || now - this.enteredAt > MAX_FALL_MS) {
+      this.enteredAt = null;
+      return false;
+    }
+    if (current.y < exitY) return false;
+    const offset = previous.y < exitY ? offsetAt(exitY) : Math.abs(current.x - centerX);
+    this.clear();
+    return offset <= rim.width * EXIT_HALF_WIDTH;
   }
 }

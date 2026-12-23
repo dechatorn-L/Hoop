@@ -6,7 +6,7 @@ import { test } from 'node:test';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.HOOP_PLAYWRIGHT_MODULE || 'playwright');
 
-test('one actual ONNX worker switches from full-frame to wide Local ROI and back', { timeout: 120000 }, async () => {
+test('one actual ONNX worker switches from the rim crop to full-frame and back', { timeout: 120000 }, async () => {
   const browser = await chromium.launch({ headless: true, ...(process.env.HOOP_BROWSER_CHANNEL ? { channel: process.env.HOOP_BROWSER_CHANNEL } : {}) });
   try {
     const context = await browser.newContext({ ignoreHTTPSErrors: true });
@@ -77,7 +77,8 @@ test('one actual ONNX worker switches from full-frame to wide Local ROI and back
     await waitForFrames(1);
     await page.locator('#secondary-controls > summary').click();
     await page.locator('#btn-settings-toggle').click();
-    await page.selectOption('#scoring-mode-select', 'two-gate');
+    await page.locator('#advanced-settings > summary').click();
+    await page.selectOption('#scoring-mode-select', 'baseline');
     await page.evaluate(async () => {
       if (app.practiceState !== 'paused') throw new Error('Mode change must pause Practice');
       await new Promise(resolve => setTimeout(resolve, 60));
@@ -85,7 +86,7 @@ test('one actual ONNX worker switches from full-frame to wide Local ROI and back
       app.mainLoop();
     });
     await waitForFrames(2);
-    await page.selectOption('#scoring-mode-select', 'baseline');
+    await page.selectOption('#scoring-mode-select', 'two-gate');
     await page.evaluate(async () => {
       await new Promise(resolve => setTimeout(resolve, 60));
       app.togglePractice();
@@ -100,14 +101,14 @@ test('one actual ONNX worker switches from full-frame to wide Local ROI and back
     }));
     assert.equal(result.workers, 1);
     assert.deepEqual(result.sent, [
+      { bitmap: [400, 400], source: [400, 400] },
       { bitmap: [1280, 720], source: [1280, 720] },
-      { bitmap: [400, 270], source: [400, 270] },
-      { bitmap: [1280, 720], source: [1280, 720] },
+      { bitmap: [400, 400], source: [400, 400] },
     ]);
     assert.deepEqual(result.errors, [null, null, null]);
     assert.equal(result.score, 4);
     assert.equal(result.display, 4);
-    assert.equal(result.mode, 'baseline');
+    assert.equal(result.mode, 'two-gate');
     console.log(JSON.stringify(result));
     await page.evaluate(() => {
       app.detector.onnxDetector.dispose();

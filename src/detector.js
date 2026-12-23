@@ -37,6 +37,9 @@ export class ObjectDetector {
       poolSize: 1, // Single-worker dedicated core (leaves other 7 cores free for camera 60 FPS)
     });
 
+    this.onModelProgress = null;
+    this.onnxDetector.onProgress = (bytes) => this.onModelProgress?.(bytes);
+
     this.isLoaded = false;
     this.isLoading = false;
     this.lastInferenceTime = 0;

@@ -154,6 +154,12 @@ Court Journal uses flat planar layering and crisp 1px borders rather than diffus
 - **Hover:** Dark Burgundy (`#65192D`).
 - **Disabled:** `opacity: 0.6` with blocked cursor when camera/rim/model are unready.
 
+### Start panel (`#camera-start`)
+- **Before the camera opens:** The camera frame holds the permission explanation and Open Camera as the only prominent action. The panel gives way to the picture once the camera is ready and returns if the camera stops.
+- **Readiness line:** One sentence under Start Practice names the next step. Errors replace it with the reason; a failed model adds a direct Retry button. While framing, it explains the framing step. A device that checks fewer than about six pictures a second adds a warning after the sentence; it does not block practice.
+- **Moved rim:** When a locked frame no longer fits the detected rim, practice pauses, two low tones play, the controls open, and the line names Edit Rim and Unlock.
+- **Detection labels:** Boxes and labels are drawn in screen pixels (2px lines, 12px text), whatever the source resolution.
+
 ### Ghost / Secondary Button (`.btn`, `.btn-ghost`)
 - **Shape:** Rounded rectangle (`12px` radius, `min-height: 44px`).
 - **Style:** Transparent background, Ink text (`#1C2534`), `1px solid var(--border-medium)`.
@@ -169,9 +175,9 @@ Court Journal uses flat planar layering and crisp 1px borders rather than diffus
 - **Positioning guidance:** Existing disclosure contains two geometric diagrams: stable support or tripod, and an uncropped rim with space for the ball path. Bilingual captions and a text checklist carry all instructions. Diagrams use theme tokens and are illustrative rather than calibrated camera-placement instructions. They stack on narrow screens.
 
 ### Settings Drawer (`.settings-drawer`)
-- **Style:** Right slide-in panel (`width: min(100%, 400px)`), bordered left, themed background, containing theme and language selectors, sound presets, detection confidence, and model configurations.
+- **Style:** Right slide-in panel (`width: min(100%, 400px)`), bordered left, themed background, containing theme and language selectors, sound presets, volume and rim framing. Random and custom sounds come first; the sound list scrolls inside its own area so later settings stay within reach. A closed **Advanced** disclosure holds detection confidence, scoring rule, model configuration and, for Custom Roboflow only, ROI Turbo.
 - **Models:** Local Swish is the default, with Swish INT8 as the other bundled option. Keep a Custom Roboflow choice that reveals user-entered Model ID/key fields. The model guide mirrors these three entries; no bundled API recommendations remain.
-- **Scoring rule:** A standard labeled select offers Original rule (default) and twoGate + wide Local ROI (experimental). The experiment requires a loaded Local ONNX model and a confirmed manual rim. Run one rule and one inference worker at a time. Switching pauses Practice and clears pending trajectories while retaining score, Undo and cooldown. The current experiment label appears in readiness text, including expanded camera. Reload returns to Original; no experiment preference is persisted.
+- **Scoring rule:** A standard labeled select offers Through the rim, then below it (recommended, default) and Original rule. The recommended rule needs a loaded Local ONNX model and works with a detected or a confirmed manual rim; Custom Roboflow always uses the original rule. Run one rule and one inference worker at a time. Switching pauses Practice and clears pending trajectories while retaining score, Undo and cooldown. Reload returns to the recommended rule.
 
 ### Optional Theme Presets
 
