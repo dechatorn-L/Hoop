@@ -6,6 +6,7 @@
   <title data-i18n="appTitle">Hoop — Basketball Shot Counter</title>
   <meta data-i18n-content="appDescription" name="description" content="Real-time basketball shot tracking and counter web app powered by computer vision." />
   <meta name="theme-color" content="#F8F7F3" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%237F2039'/%3E%3Cpath d='M1 16h30M16 1v30M5 5q10 11 0 22M27 5q-10 11 0 22' fill='none' stroke='%23F8F7F3' stroke-width='2'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/fonts/fonts.css" />
   <link rel="stylesheet" href="/styles/index.css" />
   <link rel="stylesheet" href="/styles/themes.css" />
@@ -43,6 +44,10 @@
         <div class="camera-container" id="camera-container">
           <video id="camera-feed" playsinline autoplay muted></video>
           <canvas id="detection-overlay" aria-hidden="true"></canvas>
+          <div id="camera-start" class="camera-start">
+            <p id="camera-explanation" data-i18n="cameraExplanation">กดเปิดกล้องเพื่ออนุญาตให้แอปใช้ภาพตรวจจับห่วงและลูกบาส เริ่มนับเมื่อกดเริ่มฝึกซ้อมเท่านั้น</p>
+            <button type="button" id="btn-open-camera" class="btn btn-primary" aria-describedby="camera-explanation" data-i18n="openCamera">เปิดกล้อง</button>
+          </div>
         </div>
         <!-- Elegant Floating Status Pill -->
         <div id="status-indicator" class="status-overlay hidden" role="status">
@@ -55,6 +60,7 @@
       <section class="practice-controls" aria-label="ควบคุมการฝึกซ้อม" data-i18n-aria-label="practiceControls">
         <button type="button" id="btn-practice" class="btn btn-primary" disabled aria-describedby="practice-readiness" data-i18n="startPractice">เริ่มฝึกซ้อม</button>
         <p id="practice-readiness" role="status" aria-live="polite"></p>
+        <button type="button" id="btn-retry-model" class="btn hidden" data-i18n="retryModel">ลองโหลดโมเดลอีกครั้ง</button>
         <!-- Manual Rim Drawing Notification Pill -->
         <div id="rim-draw-banner" class="rim-draw-banner hidden">
           <label for="rim-input-method" data-i18n="rimInputMethod">วิธีกำหนดกรอบ</label>
@@ -70,8 +76,6 @@
         <details id="secondary-controls" open>
           <summary data-i18n="controls">การควบคุม</summary>
           <div class="secondary-content">
-            <p id="camera-explanation" data-i18n="cameraExplanation">กดเปิดกล้องเพื่ออนุญาตให้แอปใช้ภาพตรวจจับห่วงและลูกบาส เริ่มนับเมื่อกดเริ่มฝึกซ้อมเท่านั้น</p>
-            <button type="button" id="btn-open-camera" class="btn btn-secondary" aria-describedby="camera-explanation" data-i18n="openCamera">เปิดกล้อง</button>
             <nav class="bottom-action-bar" id="bottom-action-bar" aria-label="ปรับการซ้อม" data-i18n-aria-label="secondaryControls">
               <!-- Camera Selection Pill -->
               <div class="control-group camera-select-wrap" id="camera-control-group">
@@ -153,6 +157,14 @@
             <h3 data-i18n="scoreSound">เสียงเมื่อลงห่วง</h3>
           </div>
           <div class="radio-group" id="sound-options">
+            <label class="radio-label">
+              <input type="radio" name="sound-choice" id="sound-radio-random" value="random" />
+              <span data-i18n="randomSound">สุ่มเสียง</span>
+            </label>
+            <label class="radio-label">
+              <input type="radio" name="sound-choice" id="sound-radio-custom" value="custom" />
+              <span data-i18n="yourSound">ไฟล์เสียงของคุณ</span>
+            </label>
             <label class="radio-label">
               <input type="radio" name="sound-choice" id="sound-radio-chaching" value="cha-ching" checked />
               <span>Cha-Ching (Cash)</span>
@@ -257,14 +269,6 @@
               <input type="radio" name="sound-choice" id="sound-radio-greengiant" value="green-giant" />
               <span>Green Giant (Ho Ho Ho)</span>
             </label>
-            <label class="radio-label">
-              <input type="radio" name="sound-choice" id="sound-radio-random" value="random" />
-              <span data-i18n="randomSound">สุ่มเสียง</span>
-            </label>
-            <label class="radio-label radio-full">
-              <input type="radio" name="sound-choice" id="sound-radio-custom" value="custom" />
-              <span data-i18n="yourSound">ไฟล์เสียงของคุณ</span>
-            </label>
           </div>
 
           <div id="custom-sound-upload-container" class="custom-upload-container hidden">
@@ -287,24 +291,6 @@
           <input type="range" id="volume-slider" min="0" max="100" value="80" class="range-slider" />
         </section>
 
-        <!-- Sensitivity / Threshold Section -->
-        <section class="settings-section" id="section-sensitivity">
-          <div class="section-header-inline">
-            <label for="confidence-slider" data-i18n="confidence">ความไวตรวจจับ (Confidence)</label>
-            <span id="confidence-label" class="val-badge">35%</span>
-          </div>
-          <input type="range" id="confidence-slider" min="10" max="90" value="35" class="range-slider" />
-        </section>
-
-        <section class="settings-section" id="section-scoring">
-          <label for="scoring-mode-select" data-i18n="scoringMode">กฎนับคะแนน</label>
-          <select id="scoring-mode-select" class="select-input" aria-describedby="scoring-mode-help">
-            <option value="baseline" data-i18n="scoringBaseline">กฎเดิม (ค่าเริ่มต้น)</option>
-            <option value="two-gate" data-i18n="scoringTwoGate" disabled>twoGate + Local ROI กว้าง (ทดลอง)</option>
-          </select>
-          <p id="scoring-mode-help" class="row-desc" data-i18n="scoringHelp">ใช้ทีละกฎ ไม่รันคู่ขนาน โหมดทดลองต้องโหลด Local ONNX และยืนยันกรอบห่วงเอง เปลี่ยนกฎแล้วจะพักการนับโดยเก็บคะแนนไว้ เปิดแอปใหม่กลับกฎเดิม</p>
-        </section>
-
         <!-- Target / Rim Section -->
         <section class="settings-section" id="section-rim-roi">
           <div class="section-title-wrap">
@@ -323,17 +309,27 @@
             </button>
           </div>
 
-          <!-- Hoop ROI Turbo Toggle -->
-          <div class="roi-turbo-wrap">
-            <div class="turbo-info">
-              <span class="turbo-title">ROI Turbo</span>
-              <span class="turbo-desc" id="turbo-description" data-i18n="turboDescription">ครอปโซนห่วงเฉพาะ Roboflow หลังยืนยันกรอบห่วงเอง</span>
-            </div>
-            <label class="switch-toggle">
-              <input type="checkbox" id="toggle-hoop-roi" checked aria-label="เปิดใช้ ROI Turbo" aria-describedby="turbo-description" data-i18n-aria-label="turboLabel" />
-              <span class="slider-toggle round"></span>
-            </label>
+        </section>
+
+        <details id="advanced-settings">
+          <summary data-i18n="advanced">ขั้นสูง: โมเดลและการตรวจจับ</summary>
+          <div class="advanced-content">
+        <!-- Sensitivity / Threshold Section -->
+        <section class="settings-section" id="section-sensitivity">
+          <div class="section-header-inline">
+            <label for="confidence-slider" data-i18n="confidence">ความไวตรวจจับ (Confidence)</label>
+            <span id="confidence-label" class="val-badge">35%</span>
           </div>
+          <input type="range" id="confidence-slider" min="10" max="90" value="35" class="range-slider" />
+        </section>
+
+        <section class="settings-section" id="section-scoring">
+          <label for="scoring-mode-select" data-i18n="scoringMode">กฎนับคะแนน</label>
+          <select id="scoring-mode-select" class="select-input" aria-describedby="scoring-mode-help">
+            <option value="baseline" data-i18n="scoringBaseline">กฎเดิม</option>
+            <option value="two-gate" data-i18n="scoringTwoGate" disabled>ผ่านห่วงแล้วออกใต้ห่วง (แนะนำ)</option>
+          </select>
+          <p id="scoring-mode-help" class="row-desc" data-i18n="scoringHelp">กฎแนะนำนับเมื่อเห็นลูกผ่านห่วงแล้วออกใต้ห่วง และซูมตรวจเฉพาะรอบห่วงระหว่างซ้อม ถ้านับพลาดในสนามของคุณให้ลองกฎเดิม เปลี่ยนกฎแล้วจะพักการนับโดยเก็บคะแนนไว้</p>
         </section>
 
         <!-- Detection Model Section -->
@@ -373,7 +369,21 @@
           <button type="button" id="btn-apply-model" class="btn btn-primary model-btn-apply" data-i18n="applyModel">
             เปลี่ยนโมเดล
           </button>
+
+          <!-- Hoop ROI Turbo Toggle -->
+          <div class="roi-turbo-wrap hidden" id="roi-turbo">
+            <div class="turbo-info">
+              <span class="turbo-title">ROI Turbo</span>
+              <span class="turbo-desc" id="turbo-description" data-i18n="turboDescription">ครอปโซนห่วงเฉพาะ Roboflow หลังยืนยันกรอบห่วงเอง</span>
+            </div>
+            <label class="switch-toggle">
+              <input type="checkbox" id="toggle-hoop-roi" checked aria-label="เปิดใช้ ROI Turbo" aria-describedby="turbo-description" data-i18n-aria-label="turboLabel" />
+              <span class="slider-toggle round"></span>
+            </label>
+          </div>
         </section>
+          </div>
+        </details>
       </div>
     </dialog>
 

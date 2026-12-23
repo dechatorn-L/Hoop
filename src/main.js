@@ -10,8 +10,15 @@ import { ObjectDetector } from './detector.js';
 import { ShotTracker } from './shot-tracker.js';
 import { SoundManager } from './sound-manager.js';
 import { isBall, isMade, isRim } from './detections.js';
+import { RimLock } from './rim-lock.js';
 import { UIController } from './ui.js';
 import { t, userError } from './i18n.js';
+
+// Keep showing a rim the detector misses for a moment, so Start does not flicker
+const RIM_HOLD_MS = 5000;
+const RIM_FRESH_MS = 1500;
+// Simulated shots: 23 of 24 makes counted at 7 checks per second or more, 5 of 12 at 3
+const SLOW_CHECK_MS = 1000 / 6;
 
 export class HoopCounterApp {
   constructor(services = {}) {
@@ -20,6 +27,7 @@ export class HoopCounterApp {
 
     // 2. UI Controller
     this.ui = new UIController();
+    Object.assign(this.config, this.ui.loadPreferences());
     this.videoElement = document.getElementById('camera-feed');
 
     // 3. Modules (Mediator Pattern — coordinated via this class)
@@ -28,11 +36,22 @@ export class HoopCounterApp {
     this.tracker = new ShotTracker(this.config);
     this.sound = services.sound || new SoundManager(this.config);
 
+    this.detector.onModelProgress = bytes => this._showModelProgress(bytes);
+
     this.isRunning = false;
     this.isInferring = false;
     this.latestDetections = [];
     this.lastProcessedDetections = null;
     this.primaryRim = null;
+    this.rimSeenAt = 0;
+    this.rimFromCloseLook = false;
+    this.rimLock = new RimLock();
+    this.lockedFrame = this.ui.manualRimRoi;
+    this.wholePicture = []; // Everything but the rim, from the last check that covered the whole picture
+    this.checkCount = 0;
+    this.checkGaps = [];
+    this.isSlow = false;
+    this.scoringMode = this.config.scoringMode;
     this.practiceState = 'setup';
     this.cameraReady = false;
     this.modelReady = false;
@@ -50,30 +69,49 @@ export class HoopCounterApp {
     if (rawDetections === this.lastProcessedDetections) return;
     this.lastProcessedDetections = rawDetections;
     const timestamp = performance.now();
+    this._measureSpeed(timestamp);
+    this.checkCount++;
     const manualRim = this.ui.getManualRimRoi();
     const detections = rawDetections || [];
-    const filtered = [];
-    let rim = manualRim;
-    let bestAutoRim = null;
+    const closeLook = !!detections.isCloseLook;
+    const rims = detections.filter(isRim).sort((a, b) => (b.confidence || 0) - (a.confidence || 0));
+    let filtered = detections.filter(d => !isRim(d)).map(d => ({ ...d, _timestamp: timestamp }));
+    // Setup alternates close looks with the whole picture; keep showing what the whole picture had
+    if (this.practiceState !== 'practice') {
+      if (closeLook) filtered = [...this.wholePicture];
+      else this.wholePicture = [...filtered];
+    }
 
-    for (let i = 0; i < detections.length; i++) {
-      const d = detections[i];
-      if (isRim(d)) {
-        if (!manualRim && (!bestAutoRim || (d.confidence || 0) > (bestAutoRim.confidence || 0))) {
-          bestAutoRim = d;
-        }
-      } else {
-        filtered.push({ ...d, _timestamp: timestamp });
+    let rim = manualRim;
+    if (manualRim) {
+      const wasMoved = this.rimLock.moved;
+      // A custom Roboflow model may draw its rim box differently, for example around the backboard
+      if (this.detector.currentProvider === 'onnx') this.rimLock.update(manualRim.bbox, rims.map(d => d.bbox), timestamp);
+      if (this.rimLock.moved && !wasMoved && this.practiceState === 'practice') {
+        this.pausePractice();
+        this.sound.playAlert();
+        return;
+      }
+    } else if (rims.length) {
+      // A close look is surer than the whole picture, so only a more certain rim replaces what it found
+      const replaces = closeLook || !this.rimFromCloseLook || !this.primaryRim || timestamp - this.rimSeenAt > RIM_FRESH_MS
+        || rims[0].confidence >= this.primaryRim.confidence;
+      if (replaces) {
+        rim = rims[0];
+        this.rimFromCloseLook = closeLook;
+        filtered.push({ ...rim, _timestamp: timestamp });
       }
     }
 
-    if (!manualRim && bestAutoRim) {
-      rim = bestAutoRim;
-      filtered.push({ ...bestAutoRim, _timestamp: timestamp });
+    if (rim) {
+      this.primaryRim = rim;
+      this.rimSeenAt = timestamp;
+    } else if (this.primaryRim && timestamp - this.rimSeenAt < RIM_HOLD_MS) {
+      filtered.push({ ...this.primaryRim, _timestamp: timestamp });
+    } else {
+      this.primaryRim = null;
     }
-
     this.latestDetections = filtered;
-    this.primaryRim = rim;
     this._updatePracticeControls();
 
     // Only observed detections can score; canvas extrapolation is presentation.
@@ -85,8 +123,52 @@ export class HoopCounterApp {
       console.log('🎯 SCORE EVENT TRIGGERED!');
       this.sound.playScoreSound();
       this.ui.incrementScore();
+      this._saveScore();
       this._updatePracticeControls();
     }
+  }
+
+  /** Checks further apart than this lose baskets, so tell the player. Typical gaps ignore a single pause. */
+  _measureSpeed(timestamp) {
+    if (this.lastCheckAt) this.checkGaps.push(timestamp - this.lastCheckAt);
+    this.lastCheckAt = timestamp;
+    if (this.checkGaps.length < 10) return;
+    const typical = [...this.checkGaps].sort((a, b) => a - b)[5];
+    this.checkGaps = [];
+    // Leaving the warning takes a clear improvement, so it does not blink
+    this.isSlow = typical > SLOW_CHECK_MS * (this.isSlow ? 0.8 : 1);
+  }
+
+  /**
+   * Choose where the next check looks: closely around the rim, at the whole picture (null), or closely
+   * at one part of it, because a rim across the court is too small to find in the whole picture.
+   */
+  _nextLook() {
+    const manualRim = this.ui.getManualRimRoi()?.bbox;
+    const now = performance.now();
+    const practising = this.practiceState === 'practice';
+    const rim = manualRim || (practising ? this.tracker.getFreshRim() : this.primaryRim?.bbox);
+    const missing = manualRim ? this.rimLock.isMissing(now) : !rim || now - this.rimSeenAt > RIM_FRESH_MS;
+    let turn = this.checkCount;
+    if (rim) {
+      if (practising && !missing) return rim;
+      // Setup shares its checks equally. Practice spends one in four on finding a missing rim.
+      const share = practising ? 4 : 2;
+      if (turn % share) return rim;
+      turn /= share;
+    }
+    return missing && turn % 2 ? this._partOfPicture((turn - 1) / 2 % 3) : null;
+  }
+
+  /** One of three overlapping squares along the picture, given as the rim frame that would show it. */
+  _partOfPicture(index) {
+    const { videoWidth, videoHeight } = this.videoElement;
+    const side = Math.min(videoWidth, videoHeight);
+    // The detector shows four rim widths around a rim
+    return {
+      x: (videoWidth - side) * index / 2 + side * 0.375, y: (videoHeight - side) * index / 2 + side * 0.45,
+      width: side * 0.25, height: side * 0.1,
+    };
   }
 
   /**
@@ -103,10 +185,10 @@ export class HoopCounterApp {
       if (!this.isInferring && this.cameraReady && this.modelReady && !this.ui.isDrawingRim) {
         this.isInferring = true;
         const epoch = this.detectionEpoch;
-        const useLocalRoi = this.tracker.mode === 'two-gate';
-        const cropRoi = useLocalRoi || this.ui.isHoopRoiEnabled() ? this.ui.getManualRimRoi()?.bbox : null;
+        const focusRim = this.tracker.mode === 'two-gate' ? this._nextLook() : null;
+        const cropRoi = focusRim || (this.ui.isHoopRoiEnabled() ? this.ui.getManualRimRoi()?.bbox : null);
         this.detector
-          .detect(this.videoElement, cropRoi, useLocalRoi)
+          .detect(this.videoElement, cropRoi, !!focusRim)
           .then((rawDetections) => {
             if (epoch === this.detectionEpoch) this._processDetections(rawDetections);
             this.isInferring = false;
@@ -144,25 +226,59 @@ export class HoopCounterApp {
     // Wire UI Events (Mediator Pattern)
     this._wireEvents();
 
+    // A phone browser may reload the page mid-session; the count survives until the tab closes
+    try {
+      const saved = Number(sessionStorage.getItem('hoop_score'));
+      if (Number.isInteger(saved) && saved > 0) {
+        this.tracker.score = saved;
+        this.ui.setScore(saved);
+      }
+    } catch { /* Counting works without browser storage. */ }
+
+    document.addEventListener('visibilitychange', () => {
+      this._syncWakeLock();
+      if (this.cameraReady && document.visibilityState === 'visible' && this.videoElement.paused) this.videoElement.play().catch(() => {});
+    });
+
     this._updatePracticeControls();
     this.isRunning = true;
     requestAnimationFrame(() => this.mainLoop());
   }
 
+  _saveScore() {
+    try { sessionStorage.setItem('hoop_score', String(this.tracker.getScore())); } catch { /* Keep the in-memory score. */ }
+  }
+
+  /** Nobody touches the device during practice, so the screen must not sleep while the camera is on. */
+  _syncWakeLock() {
+    const wanted = this.cameraReady && document.visibilityState === 'visible';
+    if (wanted === !!this.wakeLockWanted) return;
+    this.wakeLockWanted = wanted;
+    this.wakeLock?.release().catch(() => {});
+    this.wakeLock = null;
+    if (!wanted) return;
+    navigator.wakeLock?.request('screen').then(
+      lock => { if (this.wakeLockWanted) this.wakeLock = lock; else lock.release(); },
+      err => console.warn('[WakeLock] The screen may sleep:', err),
+    );
+  }
+
   _updatePracticeControls() {
+    this._syncWakeLock();
     const rim = this.ui.getManualRimRoi() || this.primaryRim;
     const box = rim?.bbox || rim;
-    const rimReady = !this.ui.isDrawingRim && !!box
+    const rimMoved = !!rim?.isManual && this.rimLock.moved;
+    const rimReady = !this.ui.isDrawingRim && !rimMoved && !!box
       && [box.x, box.y, box.width, box.height].every(Number.isFinite)
       && box.width > 0 && box.height > 0;
     const localScoringAvailable = this.modelReady && this.detector.currentProvider === 'onnx';
-    const scoringReady = this.tracker.mode !== 'two-gate' || (localScoringAvailable && !!this.ui.getManualRimRoi());
-    this.canPractice = this.cameraReady && this.modelReady && rimReady && scoringReady;
+    this.canPractice = this.cameraReady && this.modelReady && rimReady;
     this.ui.updatePracticeControls({
       state: this.practiceState, cameraReady: this.cameraReady, modelReady: this.modelReady,
       rimReady, canPractice: this.canPractice, cameraLoading: this.cameraLoading,
       modelLoading: this.modelLoading, cameraError: this.cameraError, modelError: this.modelError,
       canUndoScore: this.tracker.canUndoScore,
+      isDrawingRim: this.ui.isDrawingRim, rimMoved, isSlow: this.isSlow,
       scoringMode: this.tracker.mode, localScoringAvailable,
     });
   }
@@ -171,6 +287,7 @@ export class HoopCounterApp {
     this.detectionEpoch++;
     this.lastProcessedDetections = null;
     this.latestDetections = [];
+    this.wholePicture = [];
     this.ui.clearDetections();
     this.detector.clearDetections();
     this.tracker.clearTrajectory();
@@ -187,6 +304,7 @@ export class HoopCounterApp {
     if (mode === 'two-gate' && (!this.modelReady || this.detector.currentProvider !== 'onnx')) {
       return this._updatePracticeControls();
     }
+    this.scoringMode = mode;
     if (mode === this.tracker.mode) return;
     this.pausePractice();
     this.tracker.setMode(mode);
@@ -197,6 +315,7 @@ export class HoopCounterApp {
     if (!this.tracker.undoLastScore()) return;
     this._clearTracking();
     this.ui.setScore(this.tracker.getScore());
+    this._saveScore();
     this._updatePracticeControls();
   }
 
@@ -205,6 +324,7 @@ export class HoopCounterApp {
     this._updatePracticeControls();
     if (!this.canPractice) return;
     this._clearTracking();
+    if (this.primaryRim && !this.primaryRim.isManual) this.tracker.setRimAnchor(this.primaryRim.bbox);
     this.practiceState = 'practice';
     this._updatePracticeControls();
   }
@@ -227,9 +347,12 @@ export class HoopCounterApp {
     this.cameraLoading = true;
     this.cameraError = null;
     this.primaryRim = null;
+    this.rimLock.reset(false); // The camera may show another place, so check a locked frame again
     this._updatePracticeControls();
     // Audio loading must not delay camera access or overwrite the player's choices.
     this._initSound();
+    // The model downloads while the player answers the camera permission prompt.
+    const modelLoad = this.modelReady ? null : this.loadActiveModel(this.ui.getModelSettings());
 
     // Start Camera Stream
     try {
@@ -247,18 +370,24 @@ export class HoopCounterApp {
           this.pausePractice();
         });
       }
-      const devices = await this.camera.listDevices();
-      this.ui.populateCameraList(devices, this.camera.currentDeviceId);
     } catch (camErr) {
       this.cameraReady = false;
       this.cameraError = camErr.userMessage || { key: 'cameraFailed', params: { detail: camErr.message } };
     } finally {
+      // Listed after a failure too, so another camera can be chosen
+      this.ui.populateCameraList(await this.camera.listDevices(), this.camera.currentDeviceId);
       this.cameraLoading = false;
       this._updatePracticeControls();
     }
 
-    // Load initial detection model (from localStorage or default config)
-    if (this.cameraReady && !this.modelReady) await this.loadActiveModel(this.ui.getModelSettings());
+    await modelLoad;
+  }
+
+  _showModelProgress(bytes) {
+    if (!this.modelLoading || !bytes) return;
+    // Steps of 5% keep screen readers from announcing every chunk
+    const percent = Math.floor(20 * bytes / this.loadingBytes) * 5;
+    this.ui.showLoading(percent < 100 ? { key: 'loadingModelPercent', params: { percent } } : { key: 'preparingModel' });
   }
 
   /**
@@ -272,16 +401,19 @@ export class HoopCounterApp {
     this.modelLoading = true;
     this.modelError = null;
     this.primaryRim = null;
+    this.isSlow = false;
+    this.checkGaps = [];
+    this.lastCheckAt = 0;
     this._updatePracticeControls();
     const { modelType, customModelId, customApiKey } = settings;
     const preset = Object.hasOwn(MODEL_PRESETS, modelType) ? MODEL_PRESETS[modelType] : MODEL_PRESETS[DEFAULT_CONFIG.modelType];
-    if (preset.provider !== 'onnx') this.tracker.setMode('baseline');
 
     // Clear old visual bounding boxes immediately
     this.ui.clearDetections();
 
     try {
-      this.ui.showLoading({ key: 'loadingModel', params: { model: (preset.name || modelType).split('(')[0].trim() } });
+      this.loadingBytes = preset.sizeBytes || MODEL_PRESETS[DEFAULT_CONFIG.modelType].sizeBytes;
+      this.ui.showLoading({ key: 'loadingModel' });
 
       let loadOptions = {};
 
@@ -312,6 +444,8 @@ export class HoopCounterApp {
 
       const result = await this.detector.loadModel(loadOptions);
       this.modelReady = true;
+      // Custom Roboflow models may label rims and made baskets differently, so they keep the original rule
+      this.tracker.setMode(this.detector.currentProvider === 'onnx' ? this.scoringMode : 'baseline');
 
       if (result && result.fallback) {
         console.warn('⚠️ Switched to Local ONNX Model due to Roboflow error:', result.originalError);
@@ -338,10 +472,15 @@ export class HoopCounterApp {
     this.ui.bindPractice(() => this.togglePractice());
     this.ui.bindUndoScore(() => this.undoLastScore());
     this.ui.bindOpenCamera(() => this.openCamera());
+    this.ui.bindRetryModel(() => this.loadActiveModel(this.ui.getModelSettings()));
     this.ui.bindScoringMode(mode => this.setScoringMode(mode));
     this.ui.bindRimChange(() => {
       this.pausePractice();
       this.primaryRim = null;
+      if (this.ui.manualRimRoi !== this.lockedFrame) { // Opening or cancelling the framing keeps the old frame
+        this.lockedFrame = this.ui.manualRimRoi;
+        this.rimLock.reset(!!this.lockedFrame);
+      }
       this._updatePracticeControls();
     });
     // Reset Score
@@ -350,6 +489,7 @@ export class HoopCounterApp {
       this._clearTracking();
       this.tracker.reset();
       this.ui.resetScore();
+      this._saveScore();
       this._updatePracticeControls();
     });
 

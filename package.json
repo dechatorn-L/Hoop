@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "tunnel": "npx localtunnel --port 4173",
+    "tunnel": "npx localtunnel@2.0.2 --port 4173",
     "tunnel:ip": "node scripts/get-ip.js",
     "tunnel:cf": "node scripts/start-tunnel-cf.js",
     "ip": "node scripts/get-ip.js"

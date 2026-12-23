@@ -72,6 +72,12 @@ details. Existing local/custom choices remain valid. This supersedes the earlier
 blanket requirement to preserve all model choices. Model benchmarks/training,
 scoring-algorithm changes and deployment remain outside this effort's scope.
 
+Owner request — 23 December 2026: make counting as accurate and loading as fast
+as possible, and make the interface easier to read. Counting now defaults to the
+rule that follows the ball through the rim and out below it, with a close crop
+around the rim. The original rule remains selectable. This supersedes the earlier
+scope limit on scoring changes. The compact score decision is unchanged.
+
 ## Evidence on Hand
 
 - [Setup flow](https://app.notion.com/p/3f48a6cad356819491f2e807e40b639a)
@@ -81,6 +87,8 @@ scoring-algorithm changes and deployment remain outside this effort's scope.
 
 Earlier visual previews used a simulated court and score. Preview checks do not
 prove real camera, inference, scoring, outdoor readability, or device behavior.
+The December scoring limits come from simulated shots and rendered court clips;
+they still need labelled footage from a real court.
 
 ## Product Principles
 

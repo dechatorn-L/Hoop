@@ -47,7 +47,7 @@ async function setupPractice() {
     window.services = {
       camera: { onError() {} },
       detector: { detections: [], async detect() { return this.detections; }, clearDetections() { this.detections = []; } },
-      sound: { plays: 0, playScoreSound() { this.plays++; } },
+      sound: { plays: 0, alerts: 0, playScoreSound() { this.plays++; }, playAlert() { this.alerts++; } },
     };
     window.app = new HoopCounterApp(services);
     await app.init();
@@ -56,6 +56,7 @@ async function setupPractice() {
     });
     app.ui.initCanvas();
     app.ui.setManualRimRoi({ x: 100, y: 100, width: 80, height: 20 });
+    app.tracker.setMode('baseline'); // Loading a model without a local provider selects this rule
     app.cameraReady = app.modelReady = true;
     app.togglePractice();
     window.step = async detections => {
@@ -124,12 +125,15 @@ test('ROI Turbo crops Roboflow frames from the app loop and restores source coor
   });
 });
 
-test('switching to twoGate uses wide ROI in the existing Local worker and preserves score and cooldown', async () => {
+test('local models count with twoGate and a rim crop by default, in the existing Local worker and preserves score and cooldown', async () => {
   await setupPractice();
   const result = await page.evaluate(async () => {
     const { ObjectDetector } = await import('/src/detector.js');
     app.detector = new ObjectDetector();
     await app.loadActiveModel({ modelType: 'local-onnx-swish' });
+    const defaultMode = app.tracker.mode;
+    app.setScoringMode('baseline');
+    app.togglePractice();
     app.tracker.score = app.ui.currentScore = 7;
     app.ui.setScore(7);
     const workersBefore = workerInstances.length;
@@ -141,7 +145,7 @@ test('switching to twoGate uses wide ROI in the existing Local worker and preser
     const crops = [];
     window.createImageBitmap = async (_source, ...crop) => { crops.push(crop); return { close() {} }; };
     const worker = workerInstances.at(-1), post = worker.postMessage.bind(worker);
-    const observations = [50, 125]; // Crop-local top edges: source centers 80, 155.
+    const observations = [70, 145]; // Top edges: source centers 80, 155.
     worker.postMessage = message => {
       post(message);
       if (message.type === 'INFER_FRAME') {
@@ -162,7 +166,7 @@ test('switching to twoGate uses wide ROI in the existing Local worker and preser
     select.value = 'baseline';
     select.dispatchEvent(new Event('change'));
     worker.emit({ type: 'INFER_RESULT', id: request.id, detections: [{ class: 'made basket' }] });
-    const result = { paused, score, display, plays: services.sound.plays,
+    const result = { defaultMode, paused, score, display, plays: services.sound.plays,
       crops, dimensions: [request.data.originalWidth, request.data.originalHeight],
       sameWorkers: workerInstances.length === workersBefore,
       switchedBack: app.tracker.mode === 'baseline' && app.practiceState === 'paused',
@@ -171,12 +175,12 @@ test('switching to twoGate uses wide ROI in the existing Local worker and preser
     app.detector.onnxDetector.dispose();
     return result;
   });
-  assert.deepEqual(result, { paused: true, score: 8, display: 8, plays: 1,
-    crops: Array.from({ length: 4 }, () => [0, 20, 320, 180]), dimensions: [320, 180],
+  assert.deepEqual(result, { defaultMode: 'two-gate', paused: true, score: 8, display: 8, plays: 1,
+    crops: Array.from({ length: 4 }, () => [0, 0, 300, 270]), dimensions: [300, 270],
     sameWorkers: true, switchedBack: true, cooldownKept: true, staleCleared: true });
 });
 
-test('experimental scoring requires a manual rim and returns to baseline for a custom API model', async () => {
+test('twoGate needs a rim, gives way to baseline for a custom API model and returns with a local model', async () => {
   await setupPractice();
   const result = await page.evaluate(async () => {
     const { ObjectDetector } = await import('/src/detector.js');
@@ -186,7 +190,7 @@ test('experimental scoring requires a manual rim and returns to baseline for a c
     app.setScoringMode('two-gate');
     app.ui.clearManualRimRoi();
     app.togglePractice();
-    const needsManualRim = app.practiceState !== 'practice' && !app.canPractice;
+    const needsRim = app.practiceState !== 'practice' && !app.canPractice;
     app.ui.setManualRimRoi({ x: 100, y: 100, width: 80, height: 20 });
     app.detector.roboflowEngine.startWorkerByModelId = async () => 'controlled-api-worker';
     await app.loadActiveModel({ modelType: 'roboflow-custom', customModelId: 'test/1', customApiKey: 'rf_controlled-key' });
@@ -194,10 +198,12 @@ test('experimental scoring requires a manual rim and returns to baseline for a c
     app.setScoringMode('two-gate');
     const rejectedApiMode = app.tracker.mode === 'baseline';
     const optionDisabled = document.querySelector('#scoring-mode-select [value="two-gate"]').disabled;
+    await app.loadActiveModel({ modelType: 'local-onnx-swish' });
+    const restored = app.tracker.mode;
     app.detector.onnxDetector.dispose();
-    return { needsManualRim, resetToBaseline, rejectedApiMode, optionDisabled };
+    return { needsRim, resetToBaseline, rejectedApiMode, optionDisabled, restored };
   });
-  assert.deepEqual(result, { needsManualRim: true, resetToBaseline: true, rejectedApiMode: true, optionDisabled: true });
+  assert.deepEqual(result, { needsRim: true, resetToBaseline: true, rejectedApiMode: true, optionDisabled: true, restored: 'two-gate' });
 });
 
 test('only observed ball movement scores; render extrapolation cannot score', async () => {
@@ -251,6 +257,117 @@ test('undo corrects the last basket once without sound or stale inference scorin
   await page.locator('#btn-reset-score').click();
   assert.equal(await page.locator('#score-value').textContent(), '0');
   assert.equal(await page.locator('#btn-undo-score').isDisabled(), true);
+});
+
+test('a rim the detector misses for a moment stays ready, then expires', async () => {
+  await setupPractice();
+  const result = await page.evaluate(async () => {
+    app.pausePractice();
+    app.ui.clearManualRimRoi();
+    const seen = [];
+    const observe = async (detections, wait) => { clock += wait; await step(detections); seen.push(app.canPractice); };
+    await observe([{ class: 'rim', confidence: 0.4, bbox: { x: 100, y: 100, width: 80, height: 20 } }], 100);
+    await observe([], 4000);
+    const boxKept = app.latestDetections.length === 1;
+    app.togglePractice();
+    const anchored = app.tracker.getFreshRim()?.x;
+    app.pausePractice();
+    await observe([], 2000);
+    return { seen, boxKept, anchored };
+  });
+  assert.deepEqual(result, { seen: [true, true, false], boxKept: true, anchored: 100 });
+});
+
+test('an automatic rim is cropped while it is seen and brings back the full frame when lost', async () => {
+  await setupPractice();
+  const result = await page.evaluate(async () => {
+    app.pausePractice();
+    app.ui.clearManualRimRoi();
+    app.tracker.setMode('two-gate');
+    const crops = [];
+    const rim = () => [{ class: 'rim', confidence: 0.4, bbox: { x: 100, y: 100, width: 80, height: 20 } }];
+    services.detector.detect = async (_video, crop, focus) => { crops.push(focus ? crop.x : 'full'); return services.detector.detections; };
+    clock += 100; await step(rim());
+    app.togglePractice();
+    clock += 100; await step(rim());
+    clock += 100; await step([]);
+    clock += 1600; await step([]);
+    clock += 100; await step(rim());
+    clock += 100; await step(rim());
+    return crops;
+  });
+  assert.deepEqual(result, ['full', 100, 100, 260, 'full', 100]);
+});
+
+test('setup looks closely at the rim every other time and searches parts of the picture for a far one', async () => {
+  await setupPractice();
+  const result = await page.evaluate(async () => {
+    app.pausePractice();
+    app.ui.clearManualRimRoi();
+    app.tracker.setMode('two-gate');
+    app.checkCount = 0;
+    const looks = [];
+    const far = (confidence, isCloseLook) => Object.assign([{ class: 'rim', confidence, bbox: { x: 100, y: 100, width: 80, height: 20 } }], { isCloseLook });
+    services.detector.detect = async (_video, look, focus) => { looks.push(focus ? look.x + look.width / 2 : 'whole'); return services.detector.detections; };
+    const next = async detections => { clock += 100; await step(detections); };
+    for (let i = 0; i < 6; i++) await next([]);
+    const searching = looks.splice(0);
+    await next(far(0.85, true));
+    // The whole picture is less sure about the same rim, and briefly sees a false one
+    const ball = { class: 'ball', confidence: 0.8, bbox: { x: 300, y: 50, width: 20, height: 20 } };
+    await next(Object.assign([{ ...far(0.4)[0], bbox: { x: 500, y: 300, width: 80, height: 20 } }, ball]));
+    const kept = [app.primaryRim.confidence, app.primaryRim.bbox.x];
+    await next(far(0.86, true));
+    const ballStillShown = app.latestDetections.some(d => d.class === 'ball');
+    await next([]);
+    return { searching, found: looks.slice(1), kept, ballStillShown };
+  });
+  // The three squares of a 640 x 480 picture are centered at 240, 320 and 400
+  assert.deepEqual(result, { searching: ['whole', 240, 'whole', 320, 'whole', 400], found: [140, 'whole', 140], kept: [0.85, 100], ballStillShown: true });
+});
+
+test('a locked frame that no longer fits pauses practice with an alert, and a redrawn one is trusted', async () => {
+  await setupPractice();
+  const result = await page.evaluate(async () => {
+    services.detector.currentProvider = 'onnx';
+    const readiness = () => document.getElementById('practice-readiness').textContent;
+    const rimAt = x => [{ class: 'rim', confidence: 0.8, bbox: { x, y: 100, width: 80, height: 20 } }];
+    const watch = async (x, seconds) => { for (let i = 0; i < seconds * 10; i++) { clock += 83; await step(rimAt(x)); } };
+    await watch(100, 1);
+    const fits = app.practiceState;
+    await watch(160, 3);
+    const moved = { state: app.practiceState, alerts: services.sound.alerts, ready: app.canPractice, text: readiness(), controls: document.getElementById('secondary-controls').open };
+    await watch(102, 1);
+    const back = app.canPractice;
+    await watch(160, 3);
+    app.ui.startDrawingRim();
+    app._updatePracticeControls();
+    const framing = readiness();
+    app.ui.stopDrawingRim();
+    await watch(160, 1);
+    const cancelled = app.canPractice;
+    app.ui.setManualRimRoi({ x: 300, y: 100, width: 80, height: 20 });
+    await watch(160, 3);
+    return { fits, moved, back, framing, cancelled, redrawn: app.canPractice };
+  });
+  assert.deepEqual(result, {
+    fits: 'practice',
+    moved: { state: 'paused', alerts: 1, ready: false, text: 'พักการฝึกซ้อม — กล้องขยับ กรอบที่ล็อกไว้ไม่ตรงห่วงแล้ว กดแก้ไขห่วงหรือปลดล็อก', controls: true },
+    back: true,
+    framing: 'พักการฝึกซ้อม — ตีกรอบรอบห่วง แล้วกดยืนยันกรอบห่วง',
+    cancelled: false,
+    redrawn: true,
+  });
+});
+
+test('a device that checks the picture slowly shows a warning that clears once it is fast again', async () => {
+  await setupPractice();
+  const result = await page.evaluate(async () => {
+    const warned = () => document.getElementById('practice-readiness').textContent.includes('อาจนับตก');
+    const run = async (gap, count = 20) => { for (let i = 0; i < count; i++) { clock += gap; await step([]); } return warned(); };
+    return [await run(50), await run(5000, 1), await run(50), await run(300), await run(140), await run(50)];
+  });
+  assert.deepEqual(result, [false, false, false, true, true, false]);
 });
 
 test('cached made detection is consumed once, including after cooldown', async () => {

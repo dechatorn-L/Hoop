@@ -32,7 +32,8 @@ export class OnnxWorkerDetector {
     this.reqCounter = 0;
     this.discardThroughId = 0;
     this.watchdogTimeoutMs = 2000; // Auto-recovery timeout if worker hangs
-    this.loadTimeoutMs = 30000;
+    this.loadTimeoutMs = 30000; // Without any progress; a slow download may take longer
+    this.onProgress = null; // Receives the number of model bytes downloaded so far
     this.consecutiveFailures = 0;
   }
 
@@ -93,6 +94,7 @@ export class OnnxWorkerDetector {
         ...detection,
         bbox: { ...detection.bbox, x: detection.bbox.x + offset.x, y: detection.bbox.y + offset.y },
       })) : msg.detections;
+      this.lastDetections.isCloseLook = !!offset; // Only part of the picture was checked
     }
   }
 
@@ -172,14 +174,22 @@ export class OnnxWorkerDetector {
           else resolve(true);
         };
 
+        const armTimeout = () => {
+          clearTimeout(w.watchdogTimer);
+          w.watchdogTimer = setTimeout(() => finish(new Error('Worker model initialization timed out')), this.loadTimeoutMs);
+        };
         const onInitResponse = (e) => {
+          if (e.data.id === reqId && e.data.type === 'INIT_PROGRESS') {
+            armTimeout();
+            this.onProgress?.(e.data.modelBytes);
+          }
           if (e.data.id === reqId && (e.data.type === 'INIT_SUCCESS' || e.data.type === 'INIT_ERROR')) {
             finish(e.data.type === 'INIT_ERROR' ? new Error(e.data.error || 'Worker init failed') : null);
           }
         };
 
         w.rejectInit = finish;
-        w.watchdogTimer = setTimeout(() => finish(new Error('Worker model initialization timed out')), this.loadTimeoutMs);
+        armTimeout();
         w.worker.addEventListener('message', onInitResponse);
         try {
           w.worker.postMessage({
@@ -277,10 +287,14 @@ export class OnnxWorkerDetector {
       let crop = null;
       if (rimRoi && [rimRoi.x, rimRoi.y, rimRoi.width, rimRoi.height].every(Number.isFinite)
         && rimRoi.width > 0 && rimRoi.height > 0) {
-        const x = Math.max(0, Math.round(rimRoi.x - rimRoi.width * 1.5));
-        const y = Math.max(0, Math.round(rimRoi.y - rimRoi.height * 4));
-        const width = Math.min(originalWidth - x, Math.round(rimRoi.width * 4));
-        const height = Math.min(originalHeight - y, Math.round(rimRoi.height * 9));
+        // The model input is square, so a square of four rim widths shows the ball several times larger
+        const half = rimRoi.width * 2;
+        const centerX = rimRoi.x + rimRoi.width / 2;
+        const centerY = rimRoi.y + Math.min(rimRoi.height, rimRoi.width * 0.4) / 2;
+        const x = Math.max(0, Math.round(centerX - half));
+        const y = Math.max(0, Math.round(centerY - half));
+        const width = Math.min(originalWidth, Math.round(centerX + half)) - x;
+        const height = Math.min(originalHeight, Math.round(centerY + half)) - y;
         if (width > 0 && height > 0) crop = { x, y, width, height };
       }
       idleWorker.cropOffset = crop;

@@ -8,6 +8,9 @@ const browser = await chromium.launch({ headless: true, ...(process.env.HOOP_BRO
 const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
 const page = await context.newPage();
 page.setDefaultTimeout(8000);
+async function openAdvanced(target) {
+  await target.locator('#advanced-settings').evaluate(node => { node.open = true; });
+}
 async function openControls(target) {
   if (!await target.locator('#secondary-controls').evaluate(node => node.open)) await target.locator('#secondary-controls > summary').click();
 }
@@ -70,6 +73,8 @@ try {
   assert.equal(await page.locator('#settings-panel #language-select').count(), 1, 'Language selector belongs in Settings only');
   await openControls(page);
   await page.locator('#btn-settings-toggle').click();
+  assert.equal(await page.locator('#model-preset-select').isVisible(), false, 'Model internals stay out of the way until Advanced is opened');
+  await openAdvanced(page);
   assert.equal(await page.locator('#model-preset-select').inputValue(), 'local-onnx-swish', 'New visits default to Local Swish');
   assert.deepEqual(await page.locator('#model-preset-select option').evaluateAll(options => options.map(option => option.value)),
     ['local-onnx-swish', 'local-onnx-swish-int8', 'roboflow-custom'], 'Only local models are bundled; custom API entry remains available');
@@ -96,14 +101,14 @@ try {
   await page.locator('#volume-slider').fill('25');
   await page.locator('#btn-close-settings').click();
   const previewPlays = await page.evaluate(() => services.sound.plays);
-  await page.evaluate(() => { services.camera.fail = true; });
+  await page.evaluate(() => { services.camera.fail = true; services.detector.fail = true; });
   await page.locator('#btn-open-camera').click();
   await page.waitForFunction(() => services.camera.starts === 1);
   assert.equal(await page.evaluate(() => services.sound.activeSoundId), 'random', 'Opening camera must preserve selected audio');
   assert.equal(await page.evaluate(() => services.sound.volume), 0.25, 'Opening camera must preserve volume');
   await page.waitForFunction(() => document.getElementById('practice-readiness').textContent.includes('Camera denied'));
   assert.equal(await page.locator('#btn-practice').isDisabled(), true);
-  await page.evaluate(() => { services.camera.fail = false; services.detector.fail = true; });
+  await page.evaluate(() => { services.camera.fail = false; });
   await page.locator('#btn-open-camera').click();
   await page.waitForFunction(() => document.getElementById('practice-readiness').textContent.includes('Model unavailable'));
   assert.equal(await page.locator('#btn-practice').isDisabled(), true);
@@ -112,7 +117,7 @@ try {
   await page.locator('#btn-settings-toggle').click();
   await page.selectOption('#language-select', 'en');
   assert.match(await page.locator('#status-text').textContent(), /Could not load model: Model unavailable/);
-  assert.match(await page.locator('#practice-readiness').textContent(), /Open Settings and select Change model/);
+  assert.equal(await page.locator('#btn-retry-model').textContent(), 'Try loading the model again');
   await page.selectOption('#language-select', 'th');
   await page.locator('#btn-apply-model').click();
   await page.waitForFunction(() => !document.getElementById('btn-apply-model').disabled);
@@ -673,6 +678,7 @@ try {
   await page.locator('#btn-apply-model').click();
   await page.waitForFunction(() => !document.getElementById('btn-apply-model').disabled);
   await page.locator('#btn-close-settings').click();
+  await page.evaluate(() => app.setScoringMode('baseline')); // The made-basket class belongs to the original rule
   await page.waitForFunction(() => workerFrames.length > 0);
   await page.locator('#btn-practice').click();
   await page.locator('#btn-practice').click();
@@ -709,6 +715,7 @@ try {
   await live.locator('#btn-settings-toggle').click();
   await live.selectOption('#language-select', 'en');
   assert.match(await live.locator('#practice-readiness').textContent(), /Allow camera access in your browser/);
+  await openAdvanced(live);
   await live.selectOption('#model-preset-select', 'roboflow-custom');
   await live.locator('#custom-model-id').fill('');
   await live.locator('#btn-apply-model').click();
@@ -778,13 +785,16 @@ try {
     assert.equal(await live.evaluate(() => cameraRequests), 0);
   }
   for (const model of ['local-onnx-swish-int8', 'roboflow-custom', 'local-onnx-swish']) {
+    await openAdvanced(live);
     await live.selectOption('#model-preset-select', model);
     await live.reload();
     await live.waitForFunction(() => document.getElementById('practice-readiness').textContent.includes('เตรียมพร้อม'));
     await openControls(live);
     await live.locator('#btn-settings-toggle').click();
+    await openAdvanced(live);
     assert.equal(await live.locator('#model-preset-select').inputValue(), model, 'Valid local/custom preferences survive reload');
     assert.equal(await live.locator('#custom-model-fields').isVisible(), model === 'roboflow-custom');
+    assert.equal(await live.locator('#roi-turbo').isVisible(), model === 'roboflow-custom', 'ROI Turbo only affects Roboflow');
   }
   console.log('PASS: retired API migration, valid local/custom persistence and retained custom credentials');
   await live.close();

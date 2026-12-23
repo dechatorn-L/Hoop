@@ -167,8 +167,8 @@ export class SoundManager {
       return;
     }
 
-    // Auto resume if still suspended
-    if (this.audioCtx.state === 'suspended') {
+    // iOS reports 'interrupted' instead of 'suspended' after a call or a locked screen
+    if (this.audioCtx.state !== 'running') {
       this.audioCtx.resume().catch(() => { });
     }
 
@@ -198,6 +198,19 @@ export class SoundManager {
       source.start(0);
     } catch (error) {
       console.warn('[SoundManager] Error playing sound:', error);
+    }
+  }
+
+  /** Two low tones, unlike any score sound, so the player hears from the court that counting stopped */
+  playAlert() {
+    if (!this.audioCtx) return;
+    if (this.audioCtx.state !== 'running') this.audioCtx.resume().catch(() => { });
+    for (const delay of [0, 0.35]) {
+      const tone = this.audioCtx.createOscillator();
+      tone.frequency.value = 330;
+      tone.connect(this.gainNode);
+      tone.start(this.audioCtx.currentTime + delay);
+      tone.stop(this.audioCtx.currentTime + delay + 0.25);
     }
   }
 

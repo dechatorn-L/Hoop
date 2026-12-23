@@ -16,7 +16,7 @@ export class ShotTracker {
     this.config = config;
     this.score = 0;
     this.canUndoScore = false;
-    this.mode = 'baseline';
+    this.mode = config.scoringMode ?? 'baseline';
     this.twoGate = new TwoGateCrossing();
     this.state = 'IDLE'; // IDLE, TRACKING, BALL_ABOVE, SCORED, COOLDOWN
 
@@ -283,6 +283,17 @@ export class ShotTracker {
     this.lastKnownRimTime = 0;
     this.rimCandidate = null;
     this.twoGate.clear();
+  }
+
+  /** Start from the rim the player saw during Setup instead of waiting to detect it again. */
+  setRimAnchor(box) {
+    this.lastKnownRimBox = box;
+    this.lastKnownRimTime = Date.now();
+  }
+
+  /** The tracked rim while it is still being detected; null once it may have moved. */
+  getFreshRim(maxAgeMs = 1500) {
+    return Date.now() - this.lastKnownRimTime < maxAgeMs ? this.lastKnownRimBox : null;
   }
 
   /** Switch only the scoring rule, retaining score, Undo and cooldown. */

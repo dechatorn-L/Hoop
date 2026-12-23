@@ -11,6 +11,8 @@ export class UIController {
   constructor() {
     this.practiceButton = document.getElementById('btn-practice');
     this.openCameraButton = document.getElementById('btn-open-camera');
+    this.cameraStart = document.getElementById('camera-start');
+    this.retryModelButton = document.getElementById('btn-retry-model');
     this.practiceReadiness = document.getElementById('practice-readiness');
     const guide = document.getElementById('positioning-guide');
     if (guide) {
@@ -143,8 +145,9 @@ export class UIController {
   _loadManualRimRoi() {
     try {
       const saved = localStorage.getItem('hoop_manual_rim_roi');
-      if (saved) {
-        this.manualRimRoi = JSON.parse(saved);
+      const roi = saved && JSON.parse(saved);
+      if (roi && [roi.x, roi.y, roi.width, roi.height].every(Number.isFinite) && roi.width > 0 && roi.height > 0) {
+        this.manualRimRoi = roi;
         this._updateManualRimUI();
       }
       const savedTurbo = localStorage.getItem('hoop_roi_turbo_enabled');
@@ -155,6 +158,31 @@ export class UIController {
     } catch (err) {
       console.warn('[UIController] Could not load saved manual rim ROI:', err);
     }
+  }
+
+  _savePreference(key, value) {
+    try { localStorage.setItem(key, String(value)); } catch { /* Keep the current visit's choice. */ }
+  }
+
+  /**
+   * Restore the sound, volume and confidence controls, and return their values
+   * @returns {{defaultSound: string, volume: number, confidenceThreshold: number}}
+   */
+  loadPreferences() {
+    try {
+      const sound = localStorage.getItem('hoop_sound');
+      for (const radio of this.soundRadios) if (radio.value === sound) radio.checked = true;
+      for (const [slider, label, key] of [[this.volumeSlider, this.volumeLabel, 'hoop_volume'], [this.confidenceSlider, this.confidenceLabel, 'hoop_confidence']]) {
+        const saved = localStorage.getItem(key);
+        if (slider && saved && Number.isFinite(Number(saved))) slider.value = saved; // The slider clamps to its range
+        if (slider && label) label.textContent = `${slider.value}%`;
+      }
+    } catch { /* Defaults work without browser storage. */ }
+    return {
+      defaultSound: document.querySelector('input[name="sound-choice"]:checked')?.value || DEFAULT_CONFIG.defaultSound,
+      volume: this.volumeSlider ? this.volumeSlider.value / 100 : DEFAULT_CONFIG.volume,
+      confidenceThreshold: this.confidenceSlider ? this.confidenceSlider.value / 100 : DEFAULT_CONFIG.confidenceThreshold,
+    };
   }
 
   /**
@@ -173,7 +201,7 @@ export class UIController {
     if (this.toggleHoopRoi) {
       this.toggleHoopRoi.addEventListener('change', (e) => {
         this.isHoopRoiTurboEnabled = e.target.checked;
-        localStorage.setItem('hoop_roi_turbo_enabled', String(this.isHoopRoiTurboEnabled));
+        this._savePreference('hoop_roi_turbo_enabled', this.isHoopRoiTurboEnabled);
         console.log('⚡ Hoop ROI Turbo:', this.isHoopRoiTurboEnabled);
       });
     }
@@ -468,6 +496,8 @@ export class UIController {
   getManualRimRoi() {
     if (!this.manualRimRoi) return null;
     const { x, y, width, height, canvasW, canvasH } = this.manualRimRoi;
+    // A frame drawn in portrait does not fit the landscape picture; it returns when the device turns back
+    if (this.video?.videoWidth > 0 && canvasW && canvasH && (canvasW > canvasH) !== (this.video.videoWidth > this.video.videoHeight)) return null;
     let scaledX = x, scaledY = y, scaledW = width, scaledH = height;
     if (this.canvas && canvasW && canvasH && (this.canvas.width !== canvasW || this.canvas.height !== canvasH)) {
       const scaleX = this.canvas.width / canvasW;
@@ -490,7 +520,7 @@ export class UIController {
    * @private
    */
   _updateManualRimUI() {
-    const isPinned = !!this.manualRimRoi;
+    const isPinned = !!this.getManualRimRoi();
     if (this.btnClearRim) {
       this.btnClearRim.classList.toggle('hidden', !isPinned);
     }
@@ -569,6 +599,8 @@ export class UIController {
     if (this.soundRadios) {
       this.soundRadios.forEach((radio) => {
         radio.addEventListener('change', (e) => {
+          // An uploaded file is not kept after a reload, so the previous choice stays saved
+          if (e.target.value !== 'custom') this._savePreference('hoop_sound', e.target.value);
           if (this.customSoundContainer) {
             if (e.target.value === 'custom') {
               this.customSoundContainer.classList.remove('hidden');
@@ -583,12 +615,14 @@ export class UIController {
     if (this.volumeSlider && this.volumeLabel) {
       this.volumeSlider.addEventListener('input', (e) => {
         this.volumeLabel.textContent = `${e.target.value}%`;
+        this._savePreference('hoop_volume', e.target.value);
       });
     }
 
     if (this.confidenceSlider && this.confidenceLabel) {
       this.confidenceSlider.addEventListener('input', (e) => {
         this.confidenceLabel.textContent = `${e.target.value}%`;
+        this._savePreference('hoop_confidence', e.target.value);
       });
     }
 
@@ -642,6 +676,8 @@ export class UIController {
         this.customModelFields.classList.add('hidden');
       }
     }
+
+    document.getElementById('roi-turbo')?.classList.toggle('hidden', modelType !== 'roboflow-custom');
 
     if (this.modelInfoText) {
       this.modelInfoText.textContent = t(modelType ? `model.${modelType}` : 'chooseModel');
@@ -745,6 +781,7 @@ export class UIController {
       }
       if (this.canvas.width !== width) this.canvas.width = width;
       if (this.canvas.height !== height) this.canvas.height = height;
+      this._updateManualRimUI();
       console.log(`[UIController] Canvas synchronized with video: ${width}x${height}`);
     }
   }
@@ -798,25 +835,22 @@ export class UIController {
     if (!ctx) return;
 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    // Source pixels per screen pixel, so lines and labels stay readable on a small preview
+    const unit = Math.max(canvas.width / canvas.clientWidth, canvas.height / canvas.clientHeight);
+    const px = Number.isFinite(unit) && unit > 0 ? unit : 1;
 
     // List of boxes to render
     const renderList = [];
 
     // If manual rim is active, add it to render list
-    if (this.manualRimRoi) {
-      renderList.push({
-        bbox: { ...this.getManualRimRoi().bbox },
-        class: 'rim',
-        confidence: 1.0,
-        isManual: true,
-      });
-    }
+    const manualRim = this.getManualRimRoi();
+    if (manualRim) renderList.push(manualRim);
 
     for (const d of list) {
       if (!d || !d.bbox) continue;
 
       // If manual rim is active, skip auto-detected rim to prevent duplicate boxes
-      if (this.manualRimRoi && isRim(d)) {
+      if (manualRim && isRim(d)) {
         continue;
       }
       renderList.push(d);
@@ -929,7 +963,7 @@ export class UIController {
       const confPercent = Math.round((d.confidence || 0) * 100);
 
       // 1. Draw Bounding Box Outline
-      ctx.lineWidth = d.isManual ? 3.5 : 3;
+      ctx.lineWidth = 2 * px;
       ctx.strokeStyle = color;
       ctx.strokeRect(x, y, width, height);
 
@@ -938,11 +972,11 @@ export class UIController {
       ctx.fillRect(x, y, width, height);
 
       // 3. Draw Label Badge Tag
-      ctx.font = '600 14px Sarabun, sans-serif';
+      ctx.font = `600 ${12 * px}px Sarabun, sans-serif`;
       const tagText = d.isManual ? label : `${label} ${confPercent}%`;
       const textMetrics = ctx.measureText(tagText);
-      const tagWidth = textMetrics.width + 14;
-      const tagHeight = 22;
+      const tagWidth = textMetrics.width + 10 * px;
+      const tagHeight = 18 * px;
       const tagY = y - tagHeight > 0 ? y - tagHeight : y;
 
       ctx.fillStyle = color;
@@ -950,15 +984,15 @@ export class UIController {
 
       // Text inside tag
       ctx.fillStyle = isPerson ? '#FFFFFF' : '#0F0F1A';
-      ctx.fillText(tagText, x + 7, tagY + 16);
+      ctx.fillText(tagText, x + 5 * px, tagY + 13 * px);
     }
 
     // If currently dragging to draw manual rim, render dashed preview box
     if (this.isDrawingRim && this.currentDragBox && this.currentDragBox.width > 2 && this.currentDragBox.height > 2) {
       const { x, y, width, height } = this.currentDragBox;
       ctx.save();
-      ctx.setLineDash([8, 6]);
-      ctx.lineWidth = 3;
+      ctx.setLineDash([6 * px, 4 * px]);
+      ctx.lineWidth = 2 * px;
       ctx.strokeStyle = '#00FF88';
       ctx.fillStyle = 'rgba(0, 255, 136, 0.25)';
       ctx.strokeRect(x, y, width, height);
@@ -966,21 +1000,21 @@ export class UIController {
 
       ctx.setLineDash([]);
       ctx.fillStyle = '#00FF88';
-      ctx.font = '600 14px Sarabun, sans-serif';
-      ctx.fillRect(x, y > 24 ? y - 24 : y, ctx.measureText(t('drawingRim')).width + 16, 22);
+      ctx.font = `600 ${12 * px}px Sarabun, sans-serif`;
+      const tagY = y > 18 * px ? y - 18 * px : y;
+      ctx.fillRect(x, tagY, ctx.measureText(t('drawingRim')).width + 10 * px, 18 * px);
       ctx.fillStyle = '#0F0F1A';
-      ctx.font = '600 14px Sarabun, sans-serif';
-      ctx.fillText(t('drawingRim'), x + 8, (y > 24 ? y - 24 : y) + 15);
+      ctx.fillText(t('drawingRim'), x + 5 * px, tagY + 13 * px);
       ctx.restore();
     }
     if (this.isDrawingRim && (this.rimKeyboardActive || this.rimFirstCorner)) {
       const point = this.rimKeyboardActive ? this.rimCursor : this.rimFirstCorner;
       ctx.save();
       ctx.strokeStyle = '#00FF88';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2 * px;
       ctx.beginPath();
-      ctx.moveTo(point.x - 10, point.y); ctx.lineTo(point.x + 10, point.y);
-      ctx.moveTo(point.x, point.y - 10); ctx.lineTo(point.x, point.y + 10);
+      ctx.moveTo(point.x - 10 * px, point.y); ctx.lineTo(point.x + 10 * px, point.y);
+      ctx.moveTo(point.x, point.y - 10 * px); ctx.lineTo(point.x, point.y + 10 * px);
       ctx.stroke();
       ctx.restore();
     }
@@ -1163,6 +1197,10 @@ export class UIController {
     this.openCameraButton?.addEventListener('click', handler);
   }
 
+  bindRetryModel(handler) {
+    this.retryModelButton?.addEventListener('click', handler);
+  }
+
   bindRimChange(handler) {
     this.onRimChange = handler;
   }
@@ -1171,12 +1209,11 @@ export class UIController {
     this.scoringModeSelect?.addEventListener('change', event => handler(event.target.value));
   }
 
-  updatePracticeControls({ state, cameraReady, modelReady, rimReady, canPractice, cameraLoading, modelLoading, cameraError, modelError, canUndoScore = false, scoringMode = 'baseline', localScoringAvailable = false }) {
-    if (state === 'practice' && this.practiceView?.state !== 'practice') {
-      const controls = document.getElementById('secondary-controls');
-      if (controls) controls.open = false;
-    }
-    this.practiceView = { state, cameraReady, modelReady, rimReady, canPractice, cameraLoading, modelLoading, cameraError, modelError, canUndoScore, scoringMode, localScoringAvailable };
+  updatePracticeControls({ state, cameraReady, modelReady, rimReady, canPractice, cameraLoading, modelLoading, cameraError, modelError, canUndoScore = false, scoringMode = 'baseline', localScoringAvailable = false, isDrawingRim = false, rimMoved = false, isSlow = false }) {
+    const controls = document.getElementById('secondary-controls');
+    if (controls && state === 'practice' && this.practiceView?.state !== 'practice') controls.open = false;
+    if (controls && rimMoved && !this.practiceView?.rimMoved) controls.open = true; // Edit Rim and Unlock are inside
+    this.practiceView = { state, cameraReady, modelReady, rimReady, canPractice, cameraLoading, modelLoading, cameraError, modelError, canUndoScore, scoringMode, localScoringAvailable, isDrawingRim, rimMoved, isSlow };
     if (this.scoringModeSelect) {
       this.scoringModeSelect.value = scoringMode;
       this.scoringModeSelect.disabled = !!modelLoading;
@@ -1192,22 +1229,30 @@ export class UIController {
     }
     if (this.openCameraButton) {
       this.openCameraButton.disabled = cameraLoading;
-      this.openCameraButton.textContent = t(cameraLoading ? 'openingCamera' : cameraReady ? 'reopenCamera' : 'openCamera');
+      this.openCameraButton.textContent = t(cameraLoading ? 'openingCamera' : 'openCamera');
     }
-    if (this.cameraSelect) this.cameraSelect.disabled = cameraLoading || !cameraReady;
+    if (this.cameraStart && this.cameraStart.classList.contains('hidden') !== cameraReady) {
+      const hadFocus = this.cameraStart.contains(document.activeElement);
+      this.cameraStart.classList.toggle('hidden', cameraReady);
+      if (cameraReady && hadFocus) this.btnFullscreen?.focus({ preventScroll: true });
+    }
+    this.retryModelButton?.classList.toggle('hidden', !modelError || !!modelLoading);
+    if (this.cameraSelect) {
+      // Stays usable after a camera fails, so the player can pick another one
+      this.cameraSelect.disabled = cameraLoading || !this.cameraSelect.value;
+      document.getElementById('camera-control-group')?.classList.toggle('hidden', !this.cameraSelect.value);
+    }
     if (this.btnApplyModel) this.btnApplyModel.disabled = modelLoading;
     for (const button of [this.btnPinRim, this.btnSettingsPinRim]) {
       if (button) button.disabled = !cameraReady || cameraLoading;
     }
-    const readiness = t('readiness', {
-      camera: t(cameraReady ? 'ready' : cameraLoading ? 'opening' : 'notReady'),
-      model: t(modelReady ? 'ready' : modelLoading ? 'loadingShort' : 'notReady'),
-      rim: t(rimReady ? 'ready' : 'notReady'),
-    });
-    const recovery = cameraError ? ` — ${translateMessage(cameraError)} ${t('cameraRetry')}`
-      : modelError ? ` — ${translateMessage(modelError)} ${t('modelRetry')}` : '';
-    const scoring = scoringMode === 'two-gate' ? ` — ${t('scoringTwoGate')} ${t('scoringNeedsRim')}` : '';
-    const text = `${t(state === 'practice' ? 'practice' : state === 'paused' ? 'paused' : 'setup')} — ${readiness}${recovery}${scoring}`;
+    // One line that says what to do next
+    const next = cameraError ? `${translateMessage(cameraError)} ${t('cameraRetry')}`
+      : modelError ? translateMessage(modelError)
+      : t(cameraLoading ? 'openingCamera' : !cameraReady ? 'nextCamera' : isDrawingRim ? 'nextFrame' : !modelReady ? 'nextModel' : rimMoved ? 'nextRimMoved' : !rimReady ? 'nextRim'
+        : state === 'practice' ? 'counting' : state === 'paused' ? 'nextResume' : 'nextStart')
+        + (isSlow && cameraReady && modelReady && rimReady ? ` ${t('slowDevice')}` : '');
+    const text = `${t(state === 'practice' ? 'practice' : state === 'paused' ? 'paused' : 'setup')} — ${next}`;
     if (this.practiceReadiness && this.practiceReadiness.textContent !== text) this.practiceReadiness.textContent = text;
   }
 
