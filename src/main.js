@@ -271,7 +271,6 @@ export class HoopCounterApp {
     const rimReady = !this.ui.isDrawingRim && !rimMoved && !!box
       && [box.x, box.y, box.width, box.height].every(Number.isFinite)
       && box.width > 0 && box.height > 0;
-    const localScoringAvailable = this.modelReady && this.detector.currentProvider === 'onnx';
     this.canPractice = this.cameraReady && this.modelReady && rimReady;
     this.ui.updatePracticeControls({
       state: this.practiceState, cameraReady: this.cameraReady, modelReady: this.modelReady,
@@ -279,7 +278,7 @@ export class HoopCounterApp {
       modelLoading: this.modelLoading, cameraError: this.cameraError, modelError: this.modelError,
       canUndoScore: this.tracker.canUndoScore,
       isDrawingRim: this.ui.isDrawingRim, rimMoved, isSlow: this.isSlow,
-      scoringMode: this.tracker.mode, localScoringAvailable,
+      scoringMode: this.tracker.mode, localScoringAvailable: this._localScoringAvailable(),
     });
   }
 
@@ -299,9 +298,14 @@ export class HoopCounterApp {
     this._updatePracticeControls();
   }
 
+  /** Only a loaded Custom Roboflow model rules out the recommended rule; without a model either can be chosen. */
+  _localScoringAvailable() {
+    return !this.modelReady || this.detector.currentProvider === 'onnx';
+  }
+
   setScoringMode(mode) {
     if (!['baseline', 'two-gate'].includes(mode)) return this._updatePracticeControls();
-    if (mode === 'two-gate' && (!this.modelReady || this.detector.currentProvider !== 'onnx')) {
+    if (mode === 'two-gate' && !this._localScoringAvailable()) {
       return this._updatePracticeControls();
     }
     this.scoringMode = mode;

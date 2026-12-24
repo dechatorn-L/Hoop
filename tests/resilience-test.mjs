@@ -94,6 +94,29 @@ test('the model starts loading with the camera, shows progress and offers a dire
   assert.equal(await page.locator('#camera-start').isVisible(), false, 'The start panel gives way to the picture');
 });
 
+test('either scoring rule can be chosen before the model loads and after it fails', async () => {
+  await controlWorker();
+  await page.goto(url);
+  const chooseRules = async (...rules) => {
+    await page.click('#btn-settings-toggle');
+    if (!await page.locator('#scoring-mode-select').isVisible()) await page.click('#advanced-settings > summary');
+    for (const rule of rules) await page.selectOption('#scoring-mode-select', rule, { timeout: 3000 });
+    await page.click('#btn-close-settings');
+  };
+  await chooseRules('baseline', 'two-gate', 'baseline');
+  await page.click('#btn-open-camera');
+  await page.waitForFunction(() => workers.at(-1)?.initId);
+  await page.evaluate(() => workers.at(-1).reply({ type: 'INIT_ERROR', id: workers.at(-1).initId, error: 'Connection lost' }));
+  await page.locator('#btn-retry-model').waitFor();
+  await page.locator('#secondary-controls').evaluate(controls => { controls.open = true; });
+  await chooseRules('two-gate', 'baseline', 'two-gate');
+  await page.click('#btn-retry-model');
+  await page.waitForFunction(() => workers.length === 2 && workers[1].initId);
+  await page.evaluate(() => workers[1].reply({ type: 'INIT_SUCCESS', id: workers[1].initId }));
+  await page.waitForFunction(() => !document.getElementById('scoring-mode-select').disabled);
+  assert.equal(await page.locator('#scoring-mode-select').inputValue(), 'two-gate', 'The chosen rule is used once the model is ready');
+});
+
 test('the screen stays on while the camera is on', async () => {
   await controlWorker();
   await page.goto(url);

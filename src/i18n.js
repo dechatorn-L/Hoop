@@ -82,7 +82,7 @@ export const messages = {
   scoringMode: ['กฎนับคะแนน', 'Scoring rule'],
   scoringBaseline: ['กฎเดิม', 'Original rule'],
   scoringTwoGate: ['ผ่านห่วงแล้วออกใต้ห่วง (แนะนำ)', 'Through the rim, then below it (recommended)'],
-  scoringHelp: ['กฎแนะนำนับเมื่อเห็นลูกผ่านห่วงแล้วออกใต้ห่วง และซูมตรวจเฉพาะรอบห่วงระหว่างซ้อม ถ้านับพลาดในสนามของคุณให้ลองกฎเดิม เปลี่ยนกฎแล้วจะพักการนับโดยเก็บคะแนนไว้', 'The recommended rule counts a ball seen passing through the rim and coming out below it, and looks closely around the rim during practice. If it miscounts on your court, try the original rule. Changing rules pauses counting and keeps your score.'],
+  scoringHelp: ['กฎแนะนำนับเมื่อเห็นลูกผ่านห่วงแล้วออกใต้ห่วง และซูมตรวจเฉพาะรอบห่วงระหว่างซ้อม ถ้านับพลาดในสนามของคุณให้ลองกฎเดิม เปลี่ยนกฎแล้วจะพักการนับโดยเก็บคะแนนไว้ โมเดล Custom Roboflow ใช้ได้เฉพาะกฎเดิม', 'The recommended rule counts a ball seen passing through the rim and coming out below it, and looks closely around the rim during practice. If it miscounts on your court, try the original rule. Changing rules pauses counting and keeps your score. Custom Roboflow models always use the original rule.'],
   advanced: ['ขั้นสูง: โมเดลและการตรวจจับ', 'Advanced: model and detection'],
   retryModel: ['ลองโหลดโมเดลอีกครั้ง', 'Try loading the model again'],
   detectionModel: ['โมเดลตรวจจับ (AI Model)', 'Detection model (AI Model)'],
