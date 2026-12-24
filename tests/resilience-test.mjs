@@ -5,7 +5,7 @@ import { after, afterEach, beforeEach, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.HOOP_PLAYWRIGHT_MODULE || 'playwright');
-const browser = await chromium.launch({ headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+const browser = await chromium.launch({ headless: true, args: ['--use-fake-device-for-media-stream=device-count=2', '--use-fake-ui-for-media-stream'],
   ...(process.env.HOOP_BROWSER_CHANNEL ? { channel: process.env.HOOP_BROWSER_CHANNEL } : {}) });
 const url = process.env.HOOP_TEST_URL || 'https://localhost:5173/';
 let context, page;
@@ -43,6 +43,22 @@ async function controlWorker() {
       async request() { const lock = { released: false, async release() { this.released = true; } }; locks.push(lock); return lock; },
     } });
   });
+}
+
+/** Opens the camera with a loaded model that sees a rim. */
+async function readyToPractise() {
+  await controlWorker();
+  await page.addInitScript(() => {
+    window.detections = [{ class: 'rim', confidence: 0.9, bbox: { x: 600, y: 200, width: 80, height: 28 } }];
+    window.tones = 0;
+    const createOscillator = AudioContext.prototype.createOscillator;
+    AudioContext.prototype.createOscillator = function () { tones++; return createOscillator.call(this); };
+  });
+  await page.goto(url);
+  await page.click('#btn-open-camera');
+  await page.waitForFunction(() => workers.at(-1)?.initId);
+  await page.evaluate(() => workers.at(-1).reply({ type: 'INIT_SUCCESS', id: workers.at(-1).initId }));
+  await page.locator('#btn-practice:enabled').waitFor();
 }
 
 test('the page is cross-origin isolated, so WASM can use threads', async () => {
@@ -115,6 +131,74 @@ test('either scoring rule can be chosen before the model loads and after it fail
   await page.evaluate(() => workers[1].reply({ type: 'INIT_SUCCESS', id: workers[1].initId }));
   await page.waitForFunction(() => !document.getElementById('scoring-mode-select').disabled);
   assert.equal(await page.locator('#scoring-mode-select').inputValue(), 'two-gate', 'The chosen rule is used once the model is ready');
+});
+
+test('a camera that stops during practice is heard, and Open Camera returns to the chosen one', async () => {
+  await readyToPractise();
+  const chosen = await page.locator('#camera-select option').nth(1).textContent();
+  await page.selectOption('#camera-select', { index: 1 });
+  const showsChosen = label => {
+    const track = document.getElementById('camera-feed').srcObject?.getVideoTracks()[0];
+    return track?.label === label && track.readyState === 'live' && !document.getElementById('camera-select').disabled;
+  };
+  await page.waitForFunction(showsChosen, chosen);
+  await page.locator('#btn-practice:enabled').click();
+  await page.evaluate(() => {
+    const track = document.getElementById('camera-feed').srcObject.getVideoTracks()[0];
+    track.stop();
+    track.dispatchEvent(new Event('ended'));
+  });
+  assert.equal(await page.evaluate(() => tones), 2, 'The player hears that counting stopped');
+  await page.click('#btn-open-camera');
+  await page.waitForFunction(() => document.getElementById('camera-start').classList.contains('hidden') && !document.getElementById('camera-select').disabled);
+  assert.equal(await page.evaluate(showsChosen, chosen), true, 'The chosen camera opens again');
+});
+
+test('a model is remembered once it has loaded, not when it is only looked at', async () => {
+  await controlWorker();
+  await page.goto(url);
+  const choose = async model => {
+    await page.click('#btn-settings-toggle');
+    await page.click('#advanced-settings > summary');
+    await page.selectOption('#model-preset-select', model);
+  };
+  const afterReload = async () => { await page.reload(); return page.locator('#model-preset-select').inputValue(); };
+  await choose('roboflow-custom');
+  assert.equal(await afterReload(), 'local-onnx-swish');
+  await choose('local-onnx-swish-int8');
+  await page.click('#btn-apply-model');
+  await page.waitForFunction(() => workers.at(-1)?.initId);
+  await page.evaluate(() => workers.at(-1).reply({ type: 'INIT_SUCCESS', id: workers.at(-1).initId }));
+  await page.locator('#btn-apply-model:enabled').waitFor();
+  assert.equal(await afterReload(), 'local-onnx-swish-int8');
+  await page.evaluate(() => localStorage.setItem('hoop_selected_model_type', 'roboflow-custom'));
+  assert.equal(await afterReload(), 'local-onnx-swish', 'A custom choice saved without a Model ID cannot load');
+});
+
+test('a sound file error goes away with the next sound or practice, and a model error stays', async () => {
+  await readyToPractise();
+  const status = page.locator('#status-indicator');
+  const uploadTooLarge = async () => {
+    await page.click('#btn-settings-toggle');
+    await page.locator('#sound-radio-custom').check();
+    await page.setInputFiles('#custom-sound-file', { name: 'big.wav', mimeType: 'audio/wav', buffer: Buffer.alloc(11 * 1024 * 1024) });
+    await page.waitForFunction(() => document.getElementById('status-text').textContent.includes('11.0 MB'));
+  };
+  await uploadTooLarge();
+  await page.locator('#sound-radio-coin').check();
+  await status.waitFor({ state: 'hidden', timeout: 3000 });
+  await page.click('#btn-close-settings');
+  await uploadTooLarge();
+  await page.click('#btn-close-settings');
+  await page.click('#btn-practice');
+  await status.waitFor({ state: 'hidden', timeout: 3000 });
+  await page.evaluate(() => { workers.at(-1).postMessage = function (message) { message.data.imageBitmap?.close(); queueMicrotask(() => this.reply({ type: 'INFER_RESULT', id: message.id, error: 'device lost' })); }; });
+  await page.waitForFunction(() => document.getElementById('status-text').textContent.includes('device lost'));
+  await page.locator('#secondary-controls').evaluate(controls => { controls.open = true; });
+  await page.click('#btn-settings-toggle');
+  await page.locator('#sound-radio-swish').check();
+  await page.waitForTimeout(300);
+  assert.equal(await status.isVisible(), true);
 });
 
 test('the screen stays on while the camera is on', async () => {

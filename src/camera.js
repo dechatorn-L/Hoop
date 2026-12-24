@@ -130,11 +130,11 @@ export class CameraManager {
     try {
       stream = await navigator.mediaDevices.getUserMedia(constraints);
     } catch (err) {
-      // Fallback: If ideal constraints failed (OverconstrainedError), try simple video: true
+      // Fallback: the requested camera may be gone, so open the usual one; otherwise try simple video: true
       if (err.name === 'OverconstrainedError' || err.name === 'ConstraintNotSatisfiedError') {
         console.warn('[CameraManager] Constraints failed, attempting basic fallback constraints...');
         try {
-          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+          stream = await navigator.mediaDevices.getUserMedia(deviceId ? this._buildConstraints() : { video: true, audio: false });
         } catch (fallbackErr) {
           this._handleMediaError(fallbackErr);
           return null;
@@ -266,7 +266,7 @@ export class CameraManager {
    * @returns {Promise<MediaStream|null>}
    */
   async switchCamera(deviceId) {
-    if (this.currentDeviceId === deviceId && this.currentStream) {
+    if (this.currentDeviceId === deviceId && this.currentStream?.active) {
       return this.currentStream;
     }
     return this.start(deviceId);
