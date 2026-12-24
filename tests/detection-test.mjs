@@ -360,6 +360,64 @@ test('a locked frame that no longer fits pauses practice with an alert, and a re
   });
 });
 
+test('a rim that stays out of sight during practice is announced once, and a failed model is heard', async () => {
+  await setupPractice();
+  const result = await page.evaluate(async () => {
+    services.detector.currentProvider = 'onnx';
+    const rim = () => [{ class: 'rim', confidence: 0.8, bbox: { x: 100, y: 100, width: 80, height: 20 } }];
+    const watch = async (detections, seconds) => { for (let i = 0; i < seconds * 10; i++) { clock += 83; await step(detections()); } };
+    const now = () => [app.practiceState, services.sound.alerts, document.getElementById('practice-readiness').textContent.split(' — ')[1]];
+    app.rimLock.reset(false);
+    await watch(() => [], 20);
+    const neverSeen = now(); // The player may lock a rim that the model cannot see
+    await watch(rim, 1);
+    await watch(() => [], 9);
+    const briefly = now();
+    await watch(() => [], 20);
+    const locked = now();
+    await watch(rim, 1);
+    const back = now();
+    app.ui.clearManualRimRoi();
+    await watch(rim, 1);
+    app.togglePractice();
+    await watch(() => [], 20);
+    const automatic = now();
+    await watch(rim, 1);
+    services.detector.detect = async () => { throw new Error('device lost'); };
+    await step([]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    return { neverSeen, briefly, locked, back, automatic, failed: now().slice(0, 2) };
+  });
+  const counting = 'กำลังนับลูกที่ลงห่วง';
+  assert.deepEqual(result, {
+    neverSeen: ['practice', 0, counting],
+    briefly: ['practice', 0, counting],
+    locked: ['practice', 1, 'ไม่เห็นห่วงในกรอบที่ล็อกไว้ ตรวจว่ากล้องยังหันไปที่ห่วง'],
+    back: ['practice', 1, counting],
+    automatic: ['practice', 2, 'ยังไม่เห็นห่วง หันกล้องให้เห็นห่วงทั้งวง หรือกดล็อกห่วงเพื่อกำหนดเอง'],
+    failed: ['paused', 3],
+  });
+});
+
+test('a backboard only stands in for a rim the model does not see', async () => {
+  await setupPractice();
+  const result = await page.evaluate(async () => {
+    app.ui.clearManualRimRoi();
+    const board = { class: 'Backboard', confidence: 0.92, bbox: { x: 240, y: 80, width: 200, height: 140 } };
+    const rim = { class: 'Basketball Hoop', confidence: 0.6, bbox: { x: 300, y: 200, width: 80, height: 24 } };
+    const see = async (...detections) => { clock += 60; await step(detections); return app.primaryRim?.class; };
+    const both = await see(board, rim);
+    app.togglePractice();
+    for (let y = 60; y <= 330; y += 18) await see(board, rim, { class: 'basketball', confidence: 0.9, bbox: { x: 400, y, width: 40, height: 40 } });
+    const missCounted = app.tracker.getScore();
+    const rimMissedForAMoment = await see(board);
+    clock += 6000;
+    await see(board);
+    return { both, missCounted, rimMissedForAMoment, boardAlone: await see(board) };
+  });
+  assert.deepEqual(result, { both: 'Basketball Hoop', missCounted: 0, rimMissedForAMoment: 'Basketball Hoop', boardAlone: 'Backboard' });
+});
+
 test('a device that checks the picture slowly shows a warning that clears once it is fast again', async () => {
   await setupPractice();
   const result = await page.evaluate(async () => {

@@ -2,9 +2,18 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { RimLock } from '../src/rim-lock.js';
 import { ShotTracker } from '../src/shot-tracker.js';
+import { isBall, isMade, isRim } from '../src/detections.js';
 
 const rim = { isManual: true, bbox: { x: 100, y: 100, width: 80, height: 20 } };
 const ball = (x, y) => ({ class: 'ball', bbox: { x: x - 10, y: y - 10, width: 20, height: 20 } });
+
+test('class names of custom models: "basketball" before another word does not make it a ball', () => {
+  const kind = name => [isRim, isBall, isMade].map(is => (is({ class: name }) ? is.name : '')).join('');
+  const names = { isRim: ['rim', 'Hoop', 'basket', '1', 'Basketball Hoop', 'basketball-hoop', 'basketball_rim', 'BasketballHoop', 'backboard'],
+    isBall: ['ball', '2', 'basketball', 'Basketballs', 'sports ball', 'basketball-1', 'ball in hoop', 'basketball in hoop'],
+    isMade: ['made', 'made-basket'], '': ['person', 'net', 'basketball net', 'Basketball Player'] };
+  for (const [expected, list] of Object.entries(names)) for (const name of list) assert.equal(kind(name), expected, name);
+});
 
 test('twoGate can score a fast two-observation basket and retain Undo and cooldown', () => {
   const tracker = new ShotTracker();

@@ -631,7 +631,6 @@ export class UIController {
       this.modelSelect.addEventListener('change', (e) => {
         const val = e.target.value;
         this._updateModelDescriptions(val);
-        this._saveModelSettings();
       });
     }
 
@@ -695,9 +694,9 @@ export class UIController {
       const savedModelId = localStorage.getItem('hoop_custom_model_id');
       const savedApiKey = localStorage.getItem('hoop_custom_api_key');
 
-      // Retired API presets and stale choices fall back to the local default.
+      // Retired API presets, stale choices and a custom model without its ID fall back to the local default.
       const validTypes = [...(this.modelSelect?.options || [])].map(option => option.value);
-      if (!savedType || !validTypes.includes(savedType)) {
+      if (!savedType || !validTypes.includes(savedType) || (savedType === 'roboflow-custom' && !savedModelId)) {
         savedType = DEFAULT_CONFIG.modelType;
       }
 
@@ -720,14 +719,11 @@ export class UIController {
   }
 
   /**
-   * Save model configuration to localStorage
+   * Save the custom model details to localStorage
    * @private
    */
   _saveModelSettings() {
     try {
-      if (this.modelSelect) {
-        localStorage.setItem('hoop_selected_model_type', this.modelSelect.value);
-      }
       if (this.customModelIdInput) {
         localStorage.setItem('hoop_custom_model_id', this.customModelIdInput.value.trim());
       }
@@ -737,6 +733,11 @@ export class UIController {
     } catch (err) {
       console.warn('[UIController] Could not write settings to localStorage:', err);
     }
+  }
+
+  /** Remember a model that loaded. One that was only looked at must not load on the next visit. */
+  saveModelChoice(modelType) {
+    this._savePreference('hoop_selected_model_type', modelType);
   }
 
   /**
@@ -759,7 +760,7 @@ export class UIController {
     if (this.modelSelect) {
       this.modelSelect.value = modelType;
       this._updateModelDescriptions(modelType);
-      this._saveModelSettings();
+      this.saveModelChoice(modelType);
     }
   }
 
@@ -1209,11 +1210,11 @@ export class UIController {
     this.scoringModeSelect?.addEventListener('change', event => handler(event.target.value));
   }
 
-  updatePracticeControls({ state, cameraReady, modelReady, rimReady, canPractice, cameraLoading, modelLoading, cameraError, modelError, canUndoScore = false, scoringMode = 'baseline', localScoringAvailable = false, isDrawingRim = false, rimMoved = false, isSlow = false }) {
+  updatePracticeControls({ state, cameraReady, modelReady, rimReady, canPractice, cameraLoading, modelLoading, cameraError, modelError, canUndoScore = false, scoringMode = 'baseline', localScoringAvailable = false, isDrawingRim = false, rimMoved = false, rimLost = false, isSlow = false }) {
     const controls = document.getElementById('secondary-controls');
     if (controls && state === 'practice' && this.practiceView?.state !== 'practice') controls.open = false;
     if (controls && rimMoved && !this.practiceView?.rimMoved) controls.open = true; // Edit Rim and Unlock are inside
-    this.practiceView = { state, cameraReady, modelReady, rimReady, canPractice, cameraLoading, modelLoading, cameraError, modelError, canUndoScore, scoringMode, localScoringAvailable, isDrawingRim, rimMoved, isSlow };
+    this.practiceView = { state, cameraReady, modelReady, rimReady, canPractice, cameraLoading, modelLoading, cameraError, modelError, canUndoScore, scoringMode, localScoringAvailable, isDrawingRim, rimMoved, rimLost, isSlow };
     if (this.scoringModeSelect) {
       this.scoringModeSelect.value = scoringMode;
       this.scoringModeSelect.disabled = !!modelLoading;
@@ -1250,7 +1251,7 @@ export class UIController {
     const next = cameraError ? `${translateMessage(cameraError)} ${t('cameraRetry')}`
       : modelError ? translateMessage(modelError)
       : t(cameraLoading ? 'openingCamera' : !cameraReady ? 'nextCamera' : isDrawingRim ? 'nextFrame' : !modelReady ? 'nextModel' : rimMoved ? 'nextRimMoved' : !rimReady ? 'nextRim'
-        : state === 'practice' ? 'counting' : state === 'paused' ? 'nextResume' : 'nextStart')
+        : state === 'practice' ? (rimLost ? 'nextRimLost' : 'counting') : state === 'paused' ? 'nextResume' : 'nextStart')
         + (isSlow && cameraReady && modelReady && rimReady ? ` ${t('slowDevice')}` : '');
     const text = `${t(state === 'practice' ? 'practice' : state === 'paused' ? 'paused' : 'setup')} — ${next}`;
     if (this.practiceReadiness && this.practiceReadiness.textContent !== text) this.practiceReadiness.textContent = text;

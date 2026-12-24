@@ -40,6 +40,11 @@ export class RimLock {
     if (this.other.hits >= MOVED_HITS && now - this.other.since >= MOVED_MS) this.moved = true;
   }
 
+  /** The model has seen the rim in this frame before, but not in the check at this time. */
+  lostSight(now) {
+    return Number.isFinite(this.seenAt) && this.seenAt !== now;
+  }
+
   /** The model should see a rim in the frame, but has not lately. */
   isMissing(now) {
     return !this.outranksModel && now - this.seenAt > MISSING_MS;

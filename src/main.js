@@ -9,7 +9,7 @@ import { CameraManager } from './camera.js';
 import { ObjectDetector } from './detector.js';
 import { ShotTracker } from './shot-tracker.js';
 import { SoundManager } from './sound-manager.js';
-import { isBall, isMade, isRim } from './detections.js';
+import { isBackboard, isBall, isMade, isRim } from './detections.js';
 import { RimLock } from './rim-lock.js';
 import { UIController } from './ui.js';
 import { t, userError } from './i18n.js';
@@ -17,6 +17,8 @@ import { t, userError } from './i18n.js';
 // Keep showing a rim the detector misses for a moment, so Start does not flicker
 const RIM_HOLD_MS = 5000;
 const RIM_FRESH_MS = 1500;
+// shortcut: chosen without real footage, adjust if the alert sounds while the rim is still in the picture
+const RIM_LOST_MS = 10000;
 // Simulated shots: 23 of 24 makes counted at 7 checks per second or more, 5 of 12 at 3
 const SLOW_CHECK_MS = 1000 / 6;
 
@@ -45,6 +47,8 @@ export class HoopCounterApp {
     this.primaryRim = null;
     this.rimSeenAt = 0;
     this.rimFromCloseLook = false;
+    this.rimUnseenSince = null;
+    this.rimLost = false;
     this.rimLock = new RimLock();
     this.lockedFrame = this.ui.manualRimRoi;
     this.wholePicture = []; // Everything but the rim, from the last check that covered the whole picture
@@ -74,7 +78,9 @@ export class HoopCounterApp {
     const manualRim = this.ui.getManualRimRoi();
     const detections = rawDetections || [];
     const closeLook = !!detections.isCloseLook;
-    const rims = detections.filter(isRim).sort((a, b) => (b.confidence || 0) - (a.confidence || 0));
+    let rims = detections.filter(isRim).sort((a, b) => (b.confidence || 0) - (a.confidence || 0));
+    // A backboard only stands in for a rim the model does not see
+    if ([this.primaryRim, ...rims].some(d => d && !isBackboard(d))) rims = rims.filter(d => !isBackboard(d));
     let filtered = detections.filter(d => !isRim(d)).map(d => ({ ...d, _timestamp: timestamp }));
     // Setup alternates close looks with the whole picture; keep showing what the whole picture had
     if (this.practiceState !== 'practice') {
@@ -87,11 +93,7 @@ export class HoopCounterApp {
       const wasMoved = this.rimLock.moved;
       // A custom Roboflow model may draw its rim box differently, for example around the backboard
       if (this.detector.currentProvider === 'onnx') this.rimLock.update(manualRim.bbox, rims.map(d => d.bbox), timestamp);
-      if (this.rimLock.moved && !wasMoved && this.practiceState === 'practice') {
-        this.pausePractice();
-        this.sound.playAlert();
-        return;
-      }
+      if (this.rimLock.moved && !wasMoved && this.practiceState === 'practice') return this._interruptPractice();
     } else if (rims.length) {
       // A close look is surer than the whole picture, so only a more certain rim replaces what it found
       const replaces = closeLook || !this.rimFromCloseLook || !this.primaryRim || timestamp - this.rimSeenAt > RIM_FRESH_MS
@@ -111,6 +113,8 @@ export class HoopCounterApp {
     } else {
       this.primaryRim = null;
     }
+    // A custom Roboflow model is never compared with a locked frame, so it cannot lose sight of it
+    this._watchRim(manualRim ? this.detector.currentProvider === 'onnx' && this.rimLock.lostSight(timestamp) : !rims.length, timestamp);
     this.latestDetections = filtered;
     this._updatePracticeControls();
 
@@ -126,6 +130,19 @@ export class HoopCounterApp {
       this._saveScore();
       this._updatePracticeControls();
     }
+  }
+
+  /** Nobody watches the screen during practice, so say it once when the rim stays out of sight. */
+  _watchRim(unseen, timestamp) {
+    if (!unseen || this.practiceState !== 'practice') {
+      this.rimUnseenSince = null;
+      this.rimLost = false;
+      return;
+    }
+    this.rimUnseenSince ??= timestamp;
+    if (this.rimLost || timestamp - this.rimUnseenSince < RIM_LOST_MS) return;
+    this.rimLost = true;
+    this.sound.playAlert();
   }
 
   /** Checks further apart than this lose baskets, so tell the player. Typical gaps ignore a single pause. */
@@ -199,7 +216,7 @@ export class HoopCounterApp {
             if (epoch !== this.detectionEpoch) return;
             this.modelReady = false;
             this.modelError = err.userMessage || { key: 'modelError', params: { detail: err.message } };
-            this.pausePractice();
+            this._interruptPractice();
             this.ui.showError(this.modelError);
           });
       }
@@ -277,7 +294,7 @@ export class HoopCounterApp {
       rimReady, canPractice: this.canPractice, cameraLoading: this.cameraLoading,
       modelLoading: this.modelLoading, cameraError: this.cameraError, modelError: this.modelError,
       canUndoScore: this.tracker.canUndoScore,
-      isDrawingRim: this.ui.isDrawingRim, rimMoved, isSlow: this.isSlow,
+      isDrawingRim: this.ui.isDrawingRim, rimMoved, rimLost: this.rimLost, isSlow: this.isSlow,
       scoringMode: this.tracker.mode, localScoringAvailable: this._localScoringAvailable(),
     });
   }
@@ -296,6 +313,13 @@ export class HoopCounterApp {
     if (this.practiceState === 'practice') this.practiceState = 'paused';
     this._clearTracking();
     this._updatePracticeControls();
+  }
+
+  /** Practice stopped by itself. The player is on the court, so make it heard. */
+  _interruptPractice() {
+    const wasCounting = this.practiceState === 'practice';
+    this.pausePractice();
+    if (wasCounting) this.sound.playAlert();
   }
 
   /** Only a loaded Custom Roboflow model rules out the recommended rule; without a model either can be chosen. */
@@ -327,10 +351,17 @@ export class HoopCounterApp {
     if (this.practiceState === 'practice') return this.pausePractice();
     this._updatePracticeControls();
     if (!this.canPractice) return;
+    this._hideSoundError();
     this._clearTracking();
     if (this.primaryRim && !this.primaryRim.isManual) this.tracker.setRimAnchor(this.primaryRim.bbox);
     this.practiceState = 'practice';
     this._updatePracticeControls();
+  }
+
+  /** A rejected sound file matters until the player moves on. Other messages stay. */
+  _hideSoundError() {
+    if (this.soundError && this.ui.statusMessage?.message === this.soundError) this.ui.hideLoading();
+    this.soundError = null;
   }
 
   _initSound() {
@@ -371,7 +402,7 @@ export class HoopCounterApp {
           this.cameraReady = false;
           this.primaryRim = null;
           this.cameraError = { key: 'cameraStopped' };
-          this.pausePractice();
+          this._interruptPractice();
         });
       }
     } catch (camErr) {
@@ -456,6 +487,7 @@ export class HoopCounterApp {
         this.ui.setActiveModelUI('local-onnx-swish');
         this.ui.showError({ key: 'modelFallback', params: { detail: result.originalError } });
       } else {
+        this.ui.saveModelChoice(modelType);
         this.ui.hideLoading();
       }
     } catch (err) {
@@ -475,7 +507,7 @@ export class HoopCounterApp {
   _wireEvents() {
     this.ui.bindPractice(() => this.togglePractice());
     this.ui.bindUndoScore(() => this.undoLastScore());
-    this.ui.bindOpenCamera(() => this.openCamera());
+    this.ui.bindOpenCamera(() => this.openCamera(this.camera.currentDeviceId));
     this.ui.bindRetryModel(() => this.loadActiveModel(this.ui.getModelSettings()));
     this.ui.bindScoringMode(mode => this.setScoringMode(mode));
     this.ui.bindRimChange(() => {
@@ -506,6 +538,7 @@ export class HoopCounterApp {
 
     // Sound Selection & Custom Upload
     this.ui.bindSoundChange(async (soundId, customFile) => {
+      this._hideSoundError();
       await this._initSound();
       if (soundId === 'custom' && customFile) {
         try {
@@ -514,7 +547,8 @@ export class HoopCounterApp {
           this.ui.hideLoading();
           this.sound.playScoreSound();
         } catch (err) {
-          this.ui.showError(err.userMessage || { key: 'audioError', params: { detail: err.message } });
+          this.soundError = err.userMessage || { key: 'audioError', params: { detail: err.message } };
+          this.ui.showError(this.soundError);
         }
       } else if (soundId) {
         await this.sound.setActiveSound(soundId);

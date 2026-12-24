@@ -116,6 +116,7 @@ export const messages = {
   nextRim: ['ยังไม่เห็นห่วง หันกล้องให้เห็นห่วงทั้งวง หรือกดล็อกห่วงเพื่อกำหนดเอง', 'No rim found. Show the whole rim, or select Lock Rim to frame it yourself.'],
   nextFrame: ['ตีกรอบรอบห่วง แล้วกดยืนยันกรอบห่วง', 'Frame the rim, then select Confirm Rim.'],
   nextRimMoved: ['กล้องขยับ กรอบที่ล็อกไว้ไม่ตรงห่วงแล้ว กดแก้ไขห่วงหรือปลดล็อก', 'The locked frame no longer fits the rim. Select Edit Rim or Unlock.'],
+  nextRimLost: ['ไม่เห็นห่วงในกรอบที่ล็อกไว้ ตรวจว่ากล้องยังหันไปที่ห่วง', 'The rim is out of sight in the locked frame. Check that the camera still points at it.'],
   slowDevice: ['เครื่องตรวจภาพได้ช้า อาจนับตก ลองปิดแอปอื่นหรือโหมดประหยัดแบตเตอรี่', 'This device checks the picture slowly and may miss baskets. Close other apps or turn off battery saver.'],
   nextStart: ['พร้อมแล้ว กดเริ่มฝึกซ้อม', 'Ready. Select Start Practice.'],
   nextResume: ['พร้อมแล้ว กดฝึกซ้อมต่อ', 'Ready. Select Resume Practice.'],

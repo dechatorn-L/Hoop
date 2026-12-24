@@ -3,7 +3,9 @@
  * what a detection is, and how much two boxes overlap.
  */
 
-const className = (detection) => (detection?.class || '').toLowerCase().trim();
+// In "basketball hoop" the first word only tells what the hoop is for; it is not a ball
+const className = (detection) => (detection?.class || '').toLowerCase().trim()
+  .replace(/^basketball[\s_-]*(?=hoop|rim|net|backboard|player|court)/, '');
 
 export function isMade(detection) {
   return className(detection).includes('made');
@@ -18,6 +20,11 @@ export function isRim(detection) {
   const c = className(detection);
   if (c.includes('ball') || c.includes('made')) return false;
   return c === '1' || c.includes('rim') || c.includes('hoop') || c.includes('backboard') || c === 'basket';
+}
+
+/** Counts as a rim only for models that do not detect the rim itself. */
+export function isBackboard(detection) {
+  return className(detection).includes('backboard');
 }
 
 function intersectionArea(b1, b2) {

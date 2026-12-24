@@ -158,6 +158,7 @@ Court Journal uses flat planar layering and crisp 1px borders rather than diffus
 - **Before the camera opens:** The camera frame holds the permission explanation and Open Camera as the only prominent action. The panel gives way to the picture once the camera is ready and returns if the camera stops.
 - **Readiness line:** One sentence under Start Practice names the next step. Errors replace it with the reason; a failed model adds a direct Retry button. While framing, it explains the framing step. A device that checks fewer than about six pictures a second adds a warning after the sentence; it does not block practice.
 - **Moved rim:** When a locked frame no longer fits the detected rim, practice pauses, two low tones play, the controls open, and the line names Edit Rim and Unlock.
+- **Unattended stops:** The same two tones play when the camera or the model stops during practice, which also pauses it. When the rim stays out of sight for about 10 seconds they play once, the line asks the player to check the camera, and practice continues. A locked frame the model has never matched does not trigger this.
 - **Detection labels:** Boxes and labels are drawn in screen pixels (2px lines, 12px text), whatever the source resolution.
 
 ### Ghost / Secondary Button (`.btn`, `.btn-ghost`)

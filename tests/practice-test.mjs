@@ -55,7 +55,7 @@ try {
         async detect() { if (this.pending) return new Promise(resolve => { this.resolve = resolve; }); return this.detections || []; },
         clearDetections() {}, setConfidence() {},
       },
-      sound: { plays: 0, async init() {}, setVolume(value) { this.volume = value; }, setActiveSound(value) { this.activeSoundId = value; }, playScoreSound() { this.plays++; } },
+      sound: { plays: 0, async init() {}, setVolume(value) { this.volume = value; }, setActiveSound(value) { this.activeSoundId = value; }, playScoreSound() { this.plays++; }, playAlert() {} },
     };
     window.app = new HoopCounterApp(services);
     app.config.publishableKey = 'test-environment-key';
@@ -785,8 +785,7 @@ try {
     assert.equal(await live.evaluate(() => cameraRequests), 0);
   }
   for (const model of ['local-onnx-swish-int8', 'roboflow-custom', 'local-onnx-swish']) {
-    await openAdvanced(live);
-    await live.selectOption('#model-preset-select', model);
+    await live.evaluate(value => localStorage.setItem('hoop_selected_model_type', value), model);
     await live.reload();
     await live.waitForFunction(() => document.getElementById('practice-readiness').textContent.includes('เตรียมพร้อม'));
     await openControls(live);
