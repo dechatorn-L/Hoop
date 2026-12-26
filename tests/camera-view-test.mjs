@@ -137,16 +137,34 @@ try {
   await page.evaluate(() => { document.documentElement.style.fontSize = ''; ui.currentScore = 11; ui.incrementScore(); });
   await page.setViewportSize({ width: 873, height: 393 });
   await page.evaluate(() => ui.startDrawingRim());
-  await page.locator('#btn-fullscreen-toggle').click();
+  assert.equal(await page.locator('#btn-fullscreen-toggle').getAttribute('aria-pressed'), 'true', 'Framing expands the camera by itself');
   assert.ok(await page.locator('#camera-container').evaluate(node => node.getBoundingClientRect().height) >= 192, 'Expanded landscape rim framing must retain a useful camera surface');
   assert.equal(await page.evaluate(() => {
     const image = document.querySelector('#camera-container').getBoundingClientRect();
-    const score = document.querySelector('#score-display').getBoundingClientRect();
     const restore = document.querySelector('#btn-fullscreen-toggle').getBoundingClientRect();
-    return score.top >= image.bottom && restore.bottom <= image.top;
-  }), true, 'Framing must keep score and Restore outside the image so all corners remain selectable');
+    return ['#score-display', '#btn-practice', '#practice-readiness'].every(id => !document.querySelector(id).offsetParent) && restore.bottom <= image.top;
+  }), true, 'Framing hides the paused controls and keeps Restore outside the image so all corners remain selectable');
   if (process.env.HOOP_CAMERA_SCREENSHOTS) await page.screenshot({ path: `${process.env.HOOP_CAMERA_SCREENSHOTS}/framing-landscape.png` });
   await page.locator('#btn-cancel-draw-rim').click();
+  assert.equal(await page.locator('#btn-fullscreen-toggle').getAttribute('aria-pressed'), 'false', 'The camera returns to its size after framing');
+  assert.equal(await page.locator('#btn-pin-rim').evaluate(node => node === document.activeElement), true, 'Cancelling restores focus to the control that opened framing');
+  for (const viewport of [{ width: 375, height: 553 }, { width: 360, height: 640 }]) {
+    await page.setViewportSize(viewport);
+    await page.locator('#btn-pin-rim').scrollIntoViewIfNeeded();
+    await page.evaluate(() => ui.startDrawingRim());
+    assert.equal(await page.evaluate(() => {
+      const image = document.querySelector('#camera-container').getBoundingClientRect(), confirm = document.querySelector('#btn-confirm-draw-rim').getBoundingClientRect();
+      const banner = document.querySelector('#rim-draw-banner').getBoundingClientRect();
+      return image.top >= 0 && image.height >= 192 && confirm.top >= image.bottom && confirm.bottom <= Math.min(banner.bottom, innerHeight);
+    }), true, 'A small phone shows the whole picture and Confirm together, without scrolling');
+    await page.evaluate(() => ui.stopDrawingRim());
+    assert.equal(await page.evaluate(() => document.querySelector('#camera-container').getBoundingClientRect().top >= 0 && document.querySelector('#practice-readiness').getBoundingClientRect().bottom <= innerHeight), true, 'After framing, the camera, Start and its readiness line fit the screen');
+  }
+  await page.setViewportSize({ width: 873, height: 393 });
+  await page.locator('#btn-fullscreen-toggle').click();
+  await page.evaluate(() => ui.startDrawingRim());
+  await page.locator('#btn-cancel-draw-rim').click();
+  assert.equal(await page.locator('#btn-fullscreen-toggle').getAttribute('aria-pressed'), 'true', 'A camera the player expanded stays expanded');
   assert.equal(await page.locator('#btn-fullscreen-toggle').evaluate(node => node === document.activeElement), true, 'Cancelling expanded framing restores focus to a visible control');
   await page.locator('#btn-fullscreen-toggle').click();
   for (const theme of ['night-rally', 'blue-line', 'clay-court']) {

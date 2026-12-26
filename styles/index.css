@@ -84,7 +84,7 @@ svg { display: block; }
 .camera-expand { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 10px; }
 .restore-camera-icon, .camera-expand[aria-pressed=true] .expand-camera-icon { display: none; }
 .camera-expand[aria-pressed=true] .restore-camera-icon { display: block; }
-.camera-container { position: relative; width: 100%; aspect-ratio: var(--camera-aspect, 16 / 9); min-height: min(12rem, max(96px, calc(100dvh - 15rem))); max-height: min(62dvh, max(96px, calc(100dvh - 15rem))); background: #000; }
+.camera-container { position: relative; width: 100%; aspect-ratio: var(--camera-aspect, 16 / 9); min-height: min(12rem, max(96px, calc(100dvh - 19rem))); max-height: min(62dvh, max(96px, calc(100dvh - 19rem))); background: #000; }
 #camera-feed, #detection-overlay { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: center; }
 .camera-start { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 12px; padding: 12px 16px; overflow-y: auto; text-align: center; background: var(--camera-shell); }
 .camera-start .btn { flex-shrink: 0; min-height: 52px; min-width: min(16rem, 100%); }
@@ -199,21 +199,16 @@ body.camera-expanded { overflow: hidden; }
 .camera-expanded #practice-readiness { z-index: 1; grid-column: 1 / -1; grid-row: 4; justify-self: end; max-width: 100%; padding: 6px 10px; border-radius: 10px; background: var(--overlay-paper); color: var(--overlay-ink); }
 .camera-expanded .status-overlay { position: absolute; z-index: 2; inset-inline: 16px; top: 50%; transform: translateY(-50%); max-height: 40%; overflow-y: auto; border-radius: 12px; }
 .camera-expanded #secondary-controls { display: none; }
-.camera-expanded .rim-draw-banner { z-index: 1; grid-column: 1 / -1; grid-row: 3; min-height: 0; max-height: 30dvh; overflow-y: auto; align-content: start; }
-/* Framing controls keep their own space so every image corner stays selectable. */
-.drawing-active .camera-expanded .practice-layout { grid-template-rows: minmax(0, 1fr) auto auto auto; }
-.drawing-active .camera-expanded .viewport-container { position: relative; inset: auto; grid-column: 1 / -1; grid-row: 1; align-self: stretch; }
+.camera-expanded .rim-draw-banner { min-height: 0; max-height: 50dvh; overflow-y: auto; align-content: start; }
+/* Framing controls keep their own space so every image corner stays selectable. Practice is paused, so its controls give their space to the picture. */
+.drawing-active .camera-expanded .score-panel,
+.drawing-active .camera-expanded .practice-controls > :not(.rim-draw-banner) { display: none; }
+.drawing-active .camera-expanded .practice-layout { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
+.drawing-active .camera-expanded .viewport-container { position: relative; inset: auto; }
 .drawing-active .camera-expanded .camera-heading { position: static; align-self: flex-end; margin-bottom: 8px; }
-.drawing-active .camera-expanded .score-panel { grid-column: 1; grid-row: 2; width: 100%; padding: 6px 8px; }
-.drawing-active .camera-expanded .score-label { flex-basis: auto; }
-.drawing-active .camera-expanded #btn-practice { grid-column: 2; grid-row: 2; }
-.drawing-active .camera-expanded #practice-readiness { grid-row: 4; }
-@media (min-width: 600px) and (orientation: landscape) {
-  .drawing-active .camera-expanded .practice-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(220px, 1.5fr); grid-template-rows: minmax(0, 1fr) auto auto; }
-  .drawing-active .camera-expanded .viewport-container,
-  .drawing-active .camera-expanded #practice-readiness { grid-column: 1 / 3; }
-  .drawing-active .camera-expanded #practice-readiness { grid-row: 3; }
-  .camera-expanded .rim-draw-banner { grid-column: 3; grid-row: 1 / 4; max-height: none; }
+@media (orientation: landscape) {
+  .drawing-active .camera-expanded .practice-layout { grid-template: minmax(0, 1fr) / minmax(0, 2fr) minmax(220px, 1fr); }
+  .camera-expanded .rim-draw-banner { max-height: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
