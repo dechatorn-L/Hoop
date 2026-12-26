@@ -41,9 +41,11 @@ These are accepted product requirements, not claims that implementation is done.
 - Show the complete camera frame. Keep video, boxes, and rim input aligned.
 - In narrow layouts, place a compact score above the camera and controls below.
   With enough width, place camera left and compact score/Practice controls right.
-- Offer Expand camera directly on the camera heading. Expanded view fills the
-  viewport with the complete frame and floating score and Start/Pause controls.
-  Restore uses an icon with a translated accessible name. Use native fullscreen when
+- Offer Expand camera directly on the camera heading. Expanded view gives
+  the screen to the complete frame. Only the score floats on it, as outlined
+  digits without a background, and it keeps off the rim. Start/Pause, Undo and
+  Restore stay in a strip outside the picture, and a message appears only when
+  the player has something to act on. Restore uses an icon with a translated accessible name. Use native fullscreen when
   available, otherwise expand within the page. Restore without restarting capture
   or changing Practice state or score.
 - Keep Pause/Resume visible. Other main controls may collapse.
@@ -98,6 +100,12 @@ they still need labelled footage from a real court.
 - Keep camera content and score readable; feedback supports the task.
 
 ## Planning Status
+
+On 26 December 2026 the user, who records the screen while shooting, chose a
+floating outlined score for the expanded camera from three mockups. It must not
+hide the shooter and is read when walking up to the phone, not from a distance.
+This replaces the panel and floating buttons described in the next paragraph.
+The normal page keeps its layout. Validation on a physical phone remains.
 
 On 18 October 2026, Xiaomi 13 screenshots led the user to prioritize camera size
 over reading a large score from a distance. The user selected expanded camera

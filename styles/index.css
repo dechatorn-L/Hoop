@@ -55,10 +55,6 @@ svg { display: block; }
 .guide-accent { color: var(--color-primary); }
 .positioning-checklist { padding-left: 1.4em; margin: 12px 0 0; font-size: .875rem; color: var(--text-muted); }
 .positioning-checklist li + li { margin-top: 8px; }
-.camera-expanded .undo-score { width: 44px; padding: 10px; color: inherit; }
-.camera-expanded .undo-score:hover:not(:disabled) { background: var(--overlay-muted); }
-.camera-expanded .undo-score:focus-visible { outline-color: var(--overlay-ink); }
-.camera-expanded .undo-score-label { display: none; }
 @media (max-width: 480px) { .positioning-diagrams { grid-template-columns: 1fr; } }
 @media (max-width: 360px), (max-height: 480px) {
   .undo-score { width: 44px; padding: 10px; flex-shrink: 0; }
@@ -164,7 +160,7 @@ dialog::backdrop { background: #1C253480; }
 .badge-tag { font-size: .875rem; color: var(--color-primary); }
 .modal-footer { padding: 16px 20px; border-top: 1px solid var(--border-subtle); }
 .hidden, dialog:not([open]) { display: none !important; }
-.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.visually-hidden, .camera-expanded .score-label, .camera-expanded #practice-readiness.quiet { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 @media (min-width: 760px), (min-width: 600px) and (orientation: landscape) {
   #app { padding-inline: max(24px, env(safe-area-inset-left, 0px)) max(24px, env(safe-area-inset-right, 0px)); }
   .practice-layout { grid-template-columns: minmax(0, 3fr) minmax(220px, 1fr); grid-template-rows: auto 1fr; gap: 12px 24px; padding-top: 16px; }
@@ -179,33 +175,57 @@ dialog::backdrop { background: #1C253480; }
   .practice-layout { padding-top: 8px; gap: 12px 20px; }
   .score-label, #practice-readiness { font-size: .875rem; }
 }
-/* Expansion reflows the same camera and controls; capture and practice stay live. */
+/* Expansion reflows the same camera and controls; capture and practice stay live.
+   Only the score and a message that needs an answer may sit on the picture. The buttons take the black strip beside it. */
 body.camera-expanded { overflow: hidden; }
 #app.camera-expanded { position: fixed; inset: 0; z-index: 10; max-width: none; margin: 0; padding: 0; background: #000; }
-.camera-expanded .app-header { display: none; }
-.camera-expanded .practice-layout { position: relative; height: 100%; min-height: 0; padding: max(12px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); grid-template-rows: auto minmax(0, 1fr) auto auto; gap: 8px 12px; }
-.camera-expanded .viewport-container { position: absolute; inset: 0; grid-area: auto; align-self: stretch; min-height: 0; border-radius: 0; }
-.camera-expanded .camera-heading { position: absolute; z-index: 2; top: max(12px, env(safe-area-inset-top, 0px)); inset-inline-end: max(12px, env(safe-area-inset-right, 0px)); padding: 0; background: transparent; }
-.camera-expanded .camera-heading strong, .camera-expanded .camera-expand-label { display: none; }
-.camera-expanded .camera-expand { width: 48px; height: 48px; padding: 0; border-color: var(--overlay-muted); background: var(--overlay-paper); color: var(--overlay-ink); }
-.camera-expanded .camera-expand:hover { background: var(--overlay-muted); }
-.camera-expanded .camera-expand:focus-visible { outline-color: var(--overlay-ink); }
-.camera-expanded .camera-container { flex: 1; min-height: 0; max-height: none; aspect-ratio: auto; }
-.camera-expanded .score-panel { z-index: 1; grid-column: 1 / -1; grid-row: 1; justify-self: start; justify-content: start; width: min(10rem, calc(100% - 64px)); flex-wrap: wrap; gap: 4px 8px; padding: 8px 12px; border-radius: 12px; background: var(--overlay-paper); color: var(--overlay-ink); }
-.camera-expanded .score-label, .camera-expanded .score-value { color: inherit; }
-.camera-expanded .score-label { flex-basis: 100%; text-align: start; }
-.camera-expanded .practice-controls { display: contents; }
-.camera-expanded #btn-practice { z-index: 1; grid-column: 1 / -1; grid-row: 3; justify-self: end; width: auto; max-width: 100%; }
-.camera-expanded #practice-readiness { z-index: 1; grid-column: 1 / -1; grid-row: 4; justify-self: end; max-width: 100%; padding: 6px 10px; border-radius: 10px; background: var(--overlay-paper); color: var(--overlay-ink); }
-.camera-expanded .status-overlay { position: absolute; z-index: 2; inset-inline: 16px; top: 50%; transform: translateY(-50%); max-height: 40%; overflow-y: auto; border-radius: 12px; }
-.camera-expanded #secondary-controls { display: none; }
-.camera-expanded .rim-draw-banner { min-height: 0; max-height: 50dvh; overflow-y: auto; align-content: start; }
+.camera-expanded .app-header, .camera-expanded #secondary-controls, .camera-expanded .camera-heading strong,
+.camera-expanded .camera-expand-label, .camera-expanded .undo-score-label { display: none; }
+.camera-expanded .score-panel, .camera-expanded .viewport-container, .camera-expanded .camera-heading, .camera-expanded .practice-controls { display: contents; }
+.camera-expanded .practice-layout {
+  position: relative; height: 100%; min-height: 0; gap: 0;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  grid-template: auto auto minmax(0, 1fr) minmax(min-content, clamp(76px, 100% - 100vw / (var(--camera-aspect, 16 / 9)), 200px)) / minmax(0, 1fr) auto auto;
+}
+.camera-expanded .camera-container { grid-area: 1 / 1 / 4 / -1; min-height: 0; max-height: none; aspect-ratio: auto; }
+.camera-expanded .score-value {
+  z-index: 1; grid-area: 2 / 1 / auto / -1; justify-self: start; margin: 14px 14px 0; padding-bottom: .16em; pointer-events: none;
+  color: var(--overlay-ink); font-size: min(80px, 13vmax, (100vw - 28px) / var(--score-digits, 3) / .66); line-height: .74; letter-spacing: 0;
+  -webkit-text-stroke: .085em var(--overlay-paper); paint-order: stroke fill;
+}
+.camera-expanded .score-value.score-right { justify-self: end; }
+.camera-expanded .score-value::after { inset-inline: .02em; height: .11em; border: max(1.5px, .025em) solid var(--overlay-paper); background: var(--overlay-ink); }
+.camera-expanded .score-value.scored-anim::after { animation: score-baseline var(--score-duration) cubic-bezier(.16, 1, .3, 1) both, score-baseline-leave 200ms 900ms forwards; }
+@keyframes score-baseline-leave { to { opacity: 0; } }
+.camera-expanded #practice-readiness { z-index: 1; grid-area: 1 / 1 / auto / -1; justify-self: start; margin: 12px 12px 0; padding: 6px 10px; border-radius: 10px; background: var(--overlay-paper); color: var(--overlay-ink); }
+.camera-expanded .status-overlay { position: absolute; z-index: 2; grid-area: 1 / 1 / 4 / -1; inset-inline: 16px; top: 50%; transform: translateY(-50%); max-height: 40%; overflow-y: auto; border-radius: 12px; }
+.camera-expanded #btn-retry-model { z-index: 1; grid-area: 1 / 1 / 4 / -1; place-self: end start; margin: 12px; border-color: var(--overlay-muted); background: var(--overlay-paper); color: var(--overlay-ink); }
+.camera-expanded #btn-practice, .camera-expanded .undo-score, .camera-expanded .camera-expand { align-self: center; margin: 12px 0 12px 12px; }
+.camera-expanded #btn-practice { grid-area: 4 / 1; width: auto; overflow-wrap: break-word; }
+.camera-expanded .undo-score, .camera-expanded .camera-expand { width: 52px; height: 52px; padding: 0; border-color: var(--overlay-muted); color: var(--overlay-ink); }
+.camera-expanded .undo-score { grid-area: 4 / 2; }
+.camera-expanded .camera-expand { grid-area: 4 / 3; margin-inline-end: 12px; }
+.camera-expanded .undo-score:hover:not(:disabled), .camera-expanded .camera-expand:hover { background: var(--overlay-muted); }
+.camera-expanded button:focus-visible { outline-color: var(--overlay-ink); }
+@media (orientation: landscape) {
+  .camera-expanded .practice-layout { grid-template: minmax(0, 1fr) auto auto auto / auto minmax(0, 1fr) auto minmax(min-content, clamp(96px, 100% - 100dvh * (var(--camera-aspect, 16 / 9)), 200px)); }
+  .camera-expanded .camera-container, .camera-expanded .status-overlay, .camera-expanded #btn-retry-model { grid-area: 1 / 1 / -1 / 4; }
+  .camera-expanded .score-value { grid-area: 1 / 1 / -1 / auto; align-self: start; }
+  .camera-expanded .score-value.score-right { grid-column: 3; }
+  .camera-expanded #practice-readiness { grid-area: 1 / 2 / -1 / auto; align-self: start; }
+  .camera-expanded #btn-practice, .camera-expanded .undo-score, .camera-expanded .camera-expand { justify-self: center; margin: 0 10px 10px; }
+  .camera-expanded #btn-practice { grid-area: 4 / 4; justify-self: stretch; padding-inline: 6px; font-size: .875rem; text-wrap: balance; }
+  .camera-expanded .undo-score { grid-area: 2 / 4; }
+  .camera-expanded .camera-expand { grid-area: 3 / 4; }
+}
 /* Framing controls keep their own space so every image corner stays selectable. Practice is paused, so its controls give their space to the picture. */
 .drawing-active .camera-expanded .score-panel,
 .drawing-active .camera-expanded .practice-controls > :not(.rim-draw-banner) { display: none; }
-.drawing-active .camera-expanded .practice-layout { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
-.drawing-active .camera-expanded .viewport-container { position: relative; inset: auto; }
-.drawing-active .camera-expanded .camera-heading { position: static; align-self: flex-end; margin-bottom: 8px; }
+.drawing-active .camera-expanded .practice-layout { padding: max(12px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); gap: 8px 12px; }
+.drawing-active .camera-expanded .viewport-container { display: flex; position: relative; grid-area: auto; align-self: stretch; min-height: 0; border-radius: 0; background: transparent; }
+.drawing-active .camera-expanded .camera-container { flex: 1; }
+.drawing-active .camera-expanded .camera-expand { align-self: flex-end; margin: 0 0 8px; }
+.camera-expanded .rim-draw-banner { min-height: 0; max-height: 50dvh; overflow-y: auto; align-content: start; }
 @media (orientation: landscape) {
   .drawing-active .camera-expanded .practice-layout { grid-template: minmax(0, 1fr) / minmax(0, 2fr) minmax(220px, 1fr); }
   .camera-expanded .rim-draw-banner { max-height: none; }

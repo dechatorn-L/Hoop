@@ -294,7 +294,7 @@ export class HoopCounterApp {
       rimReady, canPractice: this.canPractice, cameraLoading: this.cameraLoading,
       modelLoading: this.modelLoading, modelProgress: this.modelProgress, cameraError: this.cameraError, modelError: this.modelError,
       canUndoScore: this.tracker.canUndoScore,
-      isDrawingRim: this.ui.isDrawingRim, rimMoved, rimLost: this.rimLost, isSlow: this.isSlow,
+      isDrawingRim: this.ui.isDrawingRim, rimMoved, rimLost: this.rimLost, isSlow: this.isSlow, rimBox: box,
       scoringMode: this.tracker.mode, localScoringAvailable: this._localScoringAvailable(),
     });
   }

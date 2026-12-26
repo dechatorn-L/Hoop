@@ -127,7 +127,8 @@ The spatial model shifts dynamically between mobile portrait, mobile landscape, 
 
 - **Mobile Portrait (<600px or narrow portrait):** Compact score above the camera, with primary practice action and collapsible controls below. Camera proportions follow the actual source, bounded by available viewport height and text size.
 - **Landscape & Wide Displays (>=600px landscape or >=760px):** Two-column grid (`minmax(0, 3fr) minmax(220px, 1fr)`); camera occupies column 1, with compact score and controls in column 2. Primary action stays in normal flow to avoid overlapping scrolled controls.
-- **Expanded Camera:** The camera occupies the entire viewport without outer gutters, a heading bar, or reserved footer space. Preserve the complete source frame with `contain`; aspect-ratio differences may leave black margins. A compact score floats at the top left; a 48px Restore icon floats at the top right. Practice and readiness float at the bottom. Controls use opaque ink surfaces with porcelain text for contrast over arbitrary footage. Restore keeps a translated accessible name and tooltip. Native fullscreen enhances this layout; browsers without it retain the expanded in-page view. Capture, scoring, and saved settings remain intact.
+- **Expanded Camera:** Players record this screen while they shoot, so the picture stays clear. The complete source frame uses `contain` and takes the screen up to a black strip below it in portrait or beside it in landscape. The strip holds Start/Pause, Undo and Restore (52px icon buttons with translated names) and is as large as the picture leaves, within 76–200px in portrait and 96–200px in landscape. Only the score floats on the picture: porcelain digits with a thin ink outline, no background or label, at the top left, up to 80px and smaller when the digits need it. It is for reading beside the phone, not from the shooting position. The score moves to the other top corner when it would lie on the rim or backboard; a rim near the middle never moves it. Native fullscreen enhances this layout; browsers without it retain the expanded in-page view. Capture, scoring, and saved settings remain intact.
+- **Expanded messages:** While counting, and when the camera is ready to start or resume, the readiness line is hidden visually and stays available to screen readers. It appears on an opaque ink surface at the top of the picture, clear of the score, when the player has something to act on: setup steps, a lost or moved rim, a slow device, loading, or an error.
 - **Expanded Rim Framing:** Starting to frame the rim expands the camera within the page, because Lock Rim sits below the camera on a phone. Confirm/Cancel returns the camera to its previous size and focus to Lock Rim, or to the Restore camera control when the player had already expanded the camera. Keep framing controls outside the image. In landscape, place them in a scrollable side column; in portrait, bound their height to half the screen below the camera. Practice is paused while framing, so the score, Start/Resume and the readiness line are hidden and the picture takes their space.
 - **Desktop Max Bound (>=1100px):** Max container width bounded at `1600px` centered with `48px` lateral gutters.
 - **Touch Ergonomics:** All interactive targets maintain minimum `44px` height with `safe-area-inset` padding respected on notched mobile devices.
@@ -172,7 +173,7 @@ Court Journal uses flat planar layering and crisp 1px borders rather than diffus
 
 ### Score correction and positioning guidance
 
-- **Undo last basket:** Secondary button beside the score, available once after each automatically counted basket. Expanded camera keeps the 44px icon button with a translated accessible name. Correction removes score feedback animation and retains practice state and scoring cooldown. Reset disables correction.
+- **Undo last basket:** Secondary button beside the score, available once after each automatically counted basket. Expanded camera keeps it as an icon button beside the picture, with a translated accessible name. Correction removes score feedback animation and retains practice state and scoring cooldown. Reset disables correction.
 - **Positioning guidance:** Existing disclosure contains two geometric diagrams: stable support or tripod, and an uncropped rim with space for the ball path. Bilingual captions and a text checklist carry all instructions. Diagrams use theme tokens and are illustrative rather than calibrated camera-placement instructions. They stack on narrow screens.
 
 ### Settings Drawer (`.settings-drawer`)
@@ -197,7 +198,7 @@ switching for the current visit.
   spans the layout above the compact score and practice controls.
 
 The normal-screen score and controls follow each study. Expanded camera uses
-the common full-viewport layout and opaque ink/porcelain overlays in every
+the same layout, floating score and ink/porcelain overlay colors in every
 preset. Camera pixels, detection colors, coordinates, score, practice state,
 model, rim, audio and language remain unchanged when choosing a preset.
 Mint Club is not included. All score animations respect reduced motion.

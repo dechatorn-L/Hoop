@@ -778,7 +778,7 @@ export class UIController {
     if (vid && this.canvas) {
       const width = vid.videoWidth || 1280;
       const height = vid.videoHeight || 720;
-      this.video.parentElement.style.setProperty('--camera-aspect', `${width} / ${height}`);
+      this.video.closest('.practice-layout').style.setProperty('--camera-aspect', `${width} / ${height}`);
       if (this.isDrawingRim && (this.canvas.width !== width || this.canvas.height !== height)) {
         this._releaseRimPointer();
         this.canvas.width = width;
@@ -1085,7 +1085,24 @@ export class UIController {
     this.expandedForRim = false; // The player's own Expand or Restore outlives the framing
     document.getElementById('app')?.classList.toggle('camera-expanded', expanded);
     document.body.classList.toggle('camera-expanded', expanded);
+    this.scoreElement?.classList.remove('score-right');
+    this._keepScoreOffRim();
     this._updateFullscreenLabels();
+  }
+
+  /** The expanded score floats on the picture. When it lies on the rim or backboard it moves to the corner farther from them. */
+  _keepScoreOffRim() {
+    const rim = this.practiceView?.rimBox;
+    if (!this.isCameraExpanded || this.isDrawingRim || !rim || !this.scoreElement || !this.canvas) return;
+    const side = (rim.x + rim.width / 2) / this.canvas.width - .5; // Left half is negative
+    const isRight = this.scoreElement.classList.contains('score-right');
+    if (isRight ? side < .04 : side > -.04) return; // The gap in the middle keeps an unsteady rim box from moving it back and forth
+    const view = this.canvas.getBoundingClientRect(), score = this.scoreElement.getBoundingClientRect();
+    const scale = Math.min(view.width / this.canvas.width, view.height / this.canvas.height);
+    const board = 2 * rim.width * scale; // A backboard is about four rims wide and two high
+    const x = view.left + view.width / 2 + side * this.canvas.width * scale;
+    const y = view.top + view.height / 2 + (rim.y - this.canvas.height / 2) * scale;
+    if (score.left < x + board && score.right > x - board && score.top < y + rim.height * scale && score.bottom > y - board) this.scoreElement.classList.toggle('score-right');
   }
 
   /**
@@ -1216,11 +1233,11 @@ export class UIController {
     this.scoringModeSelect?.addEventListener('change', event => handler(event.target.value));
   }
 
-  updatePracticeControls({ state, cameraReady, modelReady, rimReady, canPractice, cameraLoading, modelLoading, modelProgress = { key: 'loadingModel' }, cameraError, modelError, canUndoScore = false, scoringMode = 'baseline', localScoringAvailable = false, isDrawingRim = false, rimMoved = false, rimLost = false, isSlow = false }) {
+  updatePracticeControls({ state, cameraReady, modelReady, rimReady, canPractice, cameraLoading, modelLoading, modelProgress = { key: 'loadingModel' }, cameraError, modelError, canUndoScore = false, scoringMode = 'baseline', localScoringAvailable = false, isDrawingRim = false, rimMoved = false, rimLost = false, isSlow = false, rimBox = null }) {
     const controls = document.getElementById('secondary-controls');
     if (controls && state === 'practice' && this.practiceView?.state !== 'practice') controls.open = false;
     if (controls && rimMoved && !this.practiceView?.rimMoved) controls.open = true; // Edit Rim and Unlock are inside
-    this.practiceView = { state, cameraReady, modelReady, rimReady, canPractice, cameraLoading, modelLoading, modelProgress, cameraError, modelError, canUndoScore, scoringMode, localScoringAvailable, isDrawingRim, rimMoved, rimLost, isSlow };
+    this.practiceView = { state, cameraReady, modelReady, rimReady, canPractice, cameraLoading, modelLoading, modelProgress, cameraError, modelError, canUndoScore, scoringMode, localScoringAvailable, isDrawingRim, rimMoved, rimLost, isSlow, rimBox };
     if (this.scoringModeSelect) {
       this.scoringModeSelect.value = scoringMode;
       this.scoringModeSelect.disabled = !!modelLoading;
@@ -1262,6 +1279,9 @@ export class UIController {
       : t(step) + (isSlow && cameraReady && modelReady && rimReady ? ` ${t('slowDevice')}` : '');
     const text = `${t(state === 'practice' ? 'practice' : state === 'paused' ? 'paused' : 'setup')} — ${next}`;
     if (this.practiceReadiness && this.practiceReadiness.textContent !== text) this.practiceReadiness.textContent = text;
+    // The expanded camera shows the line only when there is more to say than the Start/Pause button does
+    this.practiceReadiness?.classList.toggle('quiet', ['counting', 'nextStart', 'nextResume'].includes(step) && !cameraError && !modelError && !modelLoading && !isSlow);
+    this._keepScoreOffRim();
   }
 
   /**
