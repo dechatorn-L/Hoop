@@ -105,7 +105,8 @@ On 26 December 2026 the user, who records the screen while shooting, chose a
 floating outlined score for the expanded camera from three mockups. It must not
 hide the shooter and is read when walking up to the phone, not from a distance.
 This replaces the panel and floating buttons described in the next paragraph.
-The normal page keeps its layout. Validation on a physical phone remains.
+The normal page keeps its layout. It is implemented and live since 27 December
+2026 (pull request 25). Validation on a physical phone remains.
 
 On 18 October 2026, Xiaomi 13 screenshots led the user to prioritize camera size
 over reading a large score from a distance. The user selected expanded camera
@@ -129,5 +130,5 @@ All five planning decisions are resolved. Implementation planning and execution
 of device checks were subsequently separated into six user-approved tickets.
 The implementation plan is published under
 [Implement the Approved Solo Practice UX](https://app.notion.com/p/3fc8a6cad356818a9b3ed02f63c1e280).
-Implementation and device execution have not started; no application validation
-is implied.
+The implementation has since shipped. The 10-minute Xiaomi 13 session is still open,
+so no hardware validation is implied.
