@@ -292,9 +292,9 @@ export class HoopCounterApp {
     this.ui.updatePracticeControls({
       state: this.practiceState, cameraReady: this.cameraReady, modelReady: this.modelReady,
       rimReady, canPractice: this.canPractice, cameraLoading: this.cameraLoading,
-      modelLoading: this.modelLoading, cameraError: this.cameraError, modelError: this.modelError,
+      modelLoading: this.modelLoading, modelProgress: this.modelProgress, cameraError: this.cameraError, modelError: this.modelError,
       canUndoScore: this.tracker.canUndoScore,
-      isDrawingRim: this.ui.isDrawingRim, rimMoved, rimLost: this.rimLost, isSlow: this.isSlow,
+      isDrawingRim: this.ui.isDrawingRim, rimMoved, rimLost: this.rimLost, isSlow: this.isSlow, rimBox: box,
       scoringMode: this.tracker.mode, localScoringAvailable: this._localScoringAvailable(),
     });
   }
@@ -422,7 +422,8 @@ export class HoopCounterApp {
     if (!this.modelLoading || !bytes) return;
     // Steps of 5% keep screen readers from announcing every chunk
     const percent = Math.floor(20 * bytes / this.loadingBytes) * 5;
-    this.ui.showLoading(percent < 100 ? { key: 'loadingModelPercent', params: { percent } } : { key: 'preparingModel' });
+    this.modelProgress = percent < 100 ? { key: 'loadingModelPercent', params: { percent } } : { key: 'preparingModel' };
+    this._updatePracticeControls();
   }
 
   /**
@@ -434,7 +435,9 @@ export class HoopCounterApp {
     this.pausePractice();
     this.modelReady = false;
     this.modelLoading = true;
+    this.modelProgress = undefined;
     this.modelError = null;
+    this.ui.hideLoading(); // An earlier error no longer applies
     this.primaryRim = null;
     this.isSlow = false;
     this.checkGaps = [];
@@ -448,7 +451,6 @@ export class HoopCounterApp {
 
     try {
       this.loadingBytes = preset.sizeBytes || MODEL_PRESETS[DEFAULT_CONFIG.modelType].sizeBytes;
-      this.ui.showLoading({ key: 'loadingModel' });
 
       let loadOptions = {};
 
@@ -488,7 +490,6 @@ export class HoopCounterApp {
         this.ui.showError({ key: 'modelFallback', params: { detail: result.originalError } });
       } else {
         this.ui.saveModelChoice(modelType);
-        this.ui.hideLoading();
       }
     } catch (err) {
       console.error('🤖 Model load error:', err);

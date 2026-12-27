@@ -30,6 +30,28 @@ try {
     ui.initCanvas(video);
     ui.updatePracticeControls({ state: 'setup', cameraReady: true, modelReady: true, rimReady: true, canPractice: true });
     await document.fonts.ready;
+    // Players record this screen, so the picture belongs to the shooter: the score floats on it and every button stays beside it
+    window.expandedProblems = () => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const camera = box('video'), overlay = box('#detection-overlay'), canvas = document.querySelector('#detection-overlay'), score = box('#score-value');
+      const scale = Math.min(camera.width / canvas.width, camera.height / canvas.height), width = canvas.width * scale, height = canvas.height * scale;
+      const picture = new DOMRect(camera.x + (camera.width - width) / 2, camera.y + (camera.height - height) / 2, width, height);
+      const meet = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+      const buttons = ['#btn-practice', '#btn-undo-score', '#btn-fullscreen-toggle'].map(id => [id, box(id)]);
+      const problems = [];
+      if (['x', 'y', 'width', 'height'].some(side => camera[side] !== overlay[side])) problems.push('video and boxes differ');
+      if (getComputedStyle(document.querySelector('video')).objectFit !== 'contain' || getComputedStyle(document.querySelector('video')).filter !== 'none') problems.push('picture is cropped or filtered');
+      if (width < innerWidth - 204 && height < innerHeight - 204) problems.push(`picture is only ${width}x${height}`);
+      for (const [id, rect] of [...buttons, ['score', score]]) if (rect.left < 0 || rect.top < 0 || rect.right > innerWidth + .5 || rect.bottom > innerHeight + .5) problems.push(`${id} is outside the screen`);
+      for (const [id, rect] of buttons) {
+        if (meet(rect, picture)) problems.push(`${id} covers the picture`);
+        if (rect.width < 44 || rect.height < 44) problems.push(`${id} is too small`);
+        if (buttons.some(([other, area]) => other !== id && meet(rect, area))) problems.push(`${id} overlaps a button`);
+      }
+      for (const node of [document.querySelector('#score-display'), document.querySelector('#score-value')]) if (node.getClientRects().length && getComputedStyle(node).backgroundColor !== 'rgba(0, 0, 0, 0)') problems.push('score has a background');
+      if (document.documentElement.scrollWidth > innerWidth) problems.push('page scrolls sideways');
+      return problems;
+    };
   });
   const imageWidth = await page.locator('#camera-container').evaluate(node => {
     const rect = node.getBoundingClientRect();
@@ -39,18 +61,12 @@ try {
   assert.equal(await page.locator('#main-viewport #btn-fullscreen-toggle').count(), 1, 'Expand Camera must be available on the camera, outside Settings');
   await page.locator('#btn-fullscreen-toggle').click();
   assert.equal(await page.locator('#btn-fullscreen-toggle').getAttribute('aria-pressed'), 'true');
-  const expanded = await page.evaluate(() => {
-    const camera = document.querySelector('#camera-container').getBoundingClientRect();
-    const score = document.querySelector('#score-display').getBoundingClientRect();
-    const button = document.querySelector('#btn-practice').getBoundingClientRect();
-    return camera.x === 0 && camera.y === 0 && camera.width === innerWidth && camera.height === innerHeight && score.top >= camera.top && score.bottom < camera.bottom && button.top < camera.bottom && button.bottom <= innerHeight;
-  });
-  assert.equal(expanded, true, 'Expanded camera must fill the viewport with score and Practice floating over the image');
+  assert.deepEqual(await page.evaluate(() => expandedProblems()), [], 'Expanded camera gives the picture the screen, with a floating score and every button beside it');
   assert.equal(await page.locator('#btn-fullscreen-toggle svg').isVisible(), true, 'Restore camera must use an icon');
   assert.equal(await page.locator('#btn-fullscreen-toggle').getAttribute('aria-label'), 'ย่อกล้อง', 'Icon-only Restore must retain a translated accessible name');
   await page.locator('#btn-fullscreen-toggle').click();
   assert.equal(await page.locator('#btn-fullscreen-toggle').getAttribute('aria-pressed'), 'false');
-  console.log('PASS: full-viewport camera with floating score, Practice and accessible Restore icon');
+  console.log('PASS: expanded picture with a floating score, buttons beside it and an accessible Restore icon');
 
   await page.locator('#btn-fullscreen-toggle').click();
   assert.equal(await page.evaluate(() => document.fullscreenElement === document.documentElement), true, 'Use native fullscreen where available');
@@ -78,26 +94,45 @@ try {
     await page.locator('#btn-fullscreen-toggle').click();
     assert.equal(await page.locator('#btn-fullscreen-toggle').getAttribute('aria-pressed'), 'true');
     assert.equal(await page.locator('#score-value').textContent(), '12');
-    const bounds = await page.evaluate(() => {
-      const camera = document.querySelector('#camera-container').getBoundingClientRect();
-      const video = document.querySelector('video').getBoundingClientRect();
-      const canvas = document.querySelector('canvas').getBoundingClientRect();
-      const button = document.querySelector('#btn-practice').getBoundingClientRect();
-      const score = document.querySelector('#score-display').getBoundingClientRect();
-      return { visible: camera.x === 0 && camera.y === 0 && camera.width === innerWidth && camera.height === innerHeight && button.top >= camera.top && button.bottom <= innerHeight && score.bottom <= innerHeight,
-        aligned: video.x === canvas.x && video.y === canvas.y && video.width === canvas.width && video.height === canvas.height,
-        fit: getComputedStyle(document.querySelector('video')).objectFit, overflow: document.documentElement.scrollWidth > innerWidth,
-        camera: camera.toJSON(), button: button.toJSON(), score: score.toJSON(), viewport: { width: innerWidth, height: innerHeight } };
-    });
-    assert.equal(bounds.visible, true, `Expanded view keeps the camera and floating controls in the viewport: ${JSON.stringify(bounds)}`);
-    assert.equal(bounds.aligned, true, 'Camera and detection overlay must use identical bounds after rotation');
-    assert.equal(bounds.fit, 'contain', 'Expanded camera must preserve the complete source frame');
-    assert.equal(bounds.overflow, false);
+    assert.deepEqual(await page.evaluate(() => expandedProblems()), [], `Expanded view keeps the whole picture clear at ${viewport.width}x${viewport.height}`);
     if (process.env.HOOP_CAMERA_SCREENSHOTS) await page.screenshot({ path: `${process.env.HOOP_CAMERA_SCREENSHOTS}/expanded-${viewport.width}.png` });
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('#btn-fullscreen-toggle').getAttribute('aria-pressed'), 'false');
   }
   await page.evaluate(() => { document.documentElement.requestFullscreen = undefined; document.documentElement.webkitRequestFullscreen = undefined; });
+  for (const viewport of [{ width: 393, height: 850 }, { width: 873, height: 393 }]) {
+    await page.setViewportSize(viewport);
+    await page.evaluate(({ width, height }) => { paintCameraTestFrame(width, height); document.querySelector('video').srcObject.getVideoTracks()[0].requestFrame(); }, viewport.width > viewport.height ? { width: 1280, height: 720 } : { width: 720, height: 1280 });
+    await page.waitForFunction(() => { const overlay = document.querySelector('#detection-overlay'); return (overlay.width > overlay.height) === (innerWidth > innerHeight); });
+    await page.locator('#btn-fullscreen-toggle').click();
+    const look = state => page.evaluate(({ rimAt, ...state }) => {
+      const canvas = document.querySelector('#detection-overlay');
+      const rimBox = rimAt && { x: canvas.width * rimAt[0], y: canvas.height * rimAt[1], width: 110, height: 44 };
+      ui.updatePracticeControls({ state: 'practice', cameraReady: true, modelReady: true, rimReady: true, canPractice: true, canUndoScore: true, rimBox, ...state });
+      const score = document.querySelector('#score-value').getBoundingClientRect(), line = document.querySelector('#practice-readiness'), box = line.getBoundingClientRect();
+      return { side: score.left + score.width / 2 < canvas.getBoundingClientRect().width / 2 ? 'left' : 'right', says: line.textContent, shown: box.width > 1,
+        clear: box.width <= 1 || box.bottom <= score.top || box.top >= score.bottom || box.right <= score.left || box.left >= score.right, problems: expandedProblems() };
+    }, state);
+    const counting = await look({ rimAt: [.42, .3] });
+    assert.deepEqual([counting.side, counting.shown], ['left', false], 'While counting, only the score floats on the picture');
+    assert.match(counting.says, /กำลังนับลูกที่ลงห่วง/, 'Screen readers still hear the state');
+    for (const problem of [{ rimLost: true }, { isSlow: true }, { rimMoved: true, state: 'paused' }, { modelReady: false, modelError: 'x' }]) {
+      const seen = await look(problem);
+      assert.deepEqual([seen.shown, seen.clear, seen.problems], [true, true, []], `A problem shows its message beside the score: ${JSON.stringify(problem)}`);
+    }
+    assert.equal(await page.locator('#btn-retry-model').isVisible(), true, 'A failed model can be retried without leaving the expanded camera');
+    assert.equal((await look({ state: 'paused', rimAt: [.42, .3] })).shown, false, 'Resume says enough by itself');
+    assert.equal((await look({ rimAt: [.05, .05] })).side, 'right', 'The score leaves a rim framed under it');
+    assert.equal((await look({ rimAt: [.42, .05] })).side, 'right', 'A rim box near the middle does not move the score back and forth');
+    assert.equal((await look({ rimAt: [.85, .05] })).side, 'left', 'The score returns when the rim is framed under the other corner');
+    await page.locator('#btn-fullscreen-toggle').click();
+    assert.equal(await page.locator('#practice-readiness').isVisible(), true, 'The normal page keeps its readiness line');
+  }
+  await page.evaluate(() => {
+    ui.updatePracticeControls({ state: 'setup', cameraReady: true, modelReady: true, rimReady: true, canPractice: true, canUndoScore: true });
+    document.querySelector('#secondary-controls').open = true; // Practice folds them away
+  });
+  console.log('PASS: messages appear only for problems, and the score keeps off the rim');
   await page.locator('#btn-fullscreen-toggle').click();
   assert.equal(await page.locator('#btn-fullscreen-toggle').getAttribute('aria-pressed'), 'true', 'Unsupported native fullscreen must still expand in-page');
   await page.locator('#btn-fullscreen-toggle').click();
@@ -116,16 +151,12 @@ try {
   await page.evaluate(() => {
     document.documentElement.style.fontSize = '200%';
     ui.currentScore = 999998; ui.incrementScore();
+    ui.updatePracticeControls({ state: 'practice', cameraReady: true, modelReady: true, rimReady: true, canPractice: true, canUndoScore: true }); // Its button has the longest label
   });
-  for (const viewport of [{ width: 320, height: 568 }, { width: 873, height: 393 }]) {
+  for (const viewport of [{ width: 320, height: 568 }, { width: 873, height: 393 }, { width: 667, height: 331 }]) {
     await page.setViewportSize(viewport);
     await page.locator('#btn-fullscreen-toggle').click();
-    assert.equal(await page.evaluate(() => {
-      const score = document.querySelector('#score-display').getBoundingClientRect();
-      const restore = document.querySelector('#btn-fullscreen-toggle').getBoundingClientRect();
-      const action = document.querySelector('#btn-practice').getBoundingClientRect();
-      return score.right <= restore.left && score.bottom <= action.top && action.bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth;
-    }), true, 'Floating controls must not overlap at 200% text size with a six-digit score');
+    assert.deepEqual(await page.evaluate(() => expandedProblems()), [], 'Nothing overlaps or leaves the screen at 200% text size with a six-digit score');
     await page.locator('#btn-undo-score').focus();
     assert.equal(await page.locator('#btn-undo-score').evaluate(node => {
       const style = getComputedStyle(node);
@@ -134,19 +165,41 @@ try {
     }), true, 'Expanded Undo must retain a contrasting keyboard focus ring and 44px target');
     await page.locator('#btn-fullscreen-toggle').click();
   }
-  await page.evaluate(() => { document.documentElement.style.fontSize = ''; ui.currentScore = 11; ui.incrementScore(); });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = ''; ui.currentScore = 11; ui.incrementScore();
+    ui.updatePracticeControls({ state: 'setup', cameraReady: true, modelReady: true, rimReady: true, canPractice: true, canUndoScore: true });
+    document.querySelector('#secondary-controls').open = true;
+  });
   await page.setViewportSize({ width: 873, height: 393 });
   await page.evaluate(() => ui.startDrawingRim());
-  await page.locator('#btn-fullscreen-toggle').click();
+  assert.equal(await page.locator('#btn-fullscreen-toggle').getAttribute('aria-pressed'), 'true', 'Framing expands the camera by itself');
   assert.ok(await page.locator('#camera-container').evaluate(node => node.getBoundingClientRect().height) >= 192, 'Expanded landscape rim framing must retain a useful camera surface');
   assert.equal(await page.evaluate(() => {
     const image = document.querySelector('#camera-container').getBoundingClientRect();
-    const score = document.querySelector('#score-display').getBoundingClientRect();
     const restore = document.querySelector('#btn-fullscreen-toggle').getBoundingClientRect();
-    return score.top >= image.bottom && restore.bottom <= image.top;
-  }), true, 'Framing must keep score and Restore outside the image so all corners remain selectable');
+    return ['#score-display', '#btn-practice', '#practice-readiness'].every(id => !document.querySelector(id).offsetParent) && restore.bottom <= image.top;
+  }), true, 'Framing hides the paused controls and keeps Restore outside the image so all corners remain selectable');
   if (process.env.HOOP_CAMERA_SCREENSHOTS) await page.screenshot({ path: `${process.env.HOOP_CAMERA_SCREENSHOTS}/framing-landscape.png` });
   await page.locator('#btn-cancel-draw-rim').click();
+  assert.equal(await page.locator('#btn-fullscreen-toggle').getAttribute('aria-pressed'), 'false', 'The camera returns to its size after framing');
+  assert.equal(await page.locator('#btn-pin-rim').evaluate(node => node === document.activeElement), true, 'Cancelling restores focus to the control that opened framing');
+  for (const viewport of [{ width: 375, height: 553 }, { width: 360, height: 640 }]) {
+    await page.setViewportSize(viewport);
+    await page.locator('#btn-pin-rim').scrollIntoViewIfNeeded();
+    await page.evaluate(() => ui.startDrawingRim());
+    assert.equal(await page.evaluate(() => {
+      const image = document.querySelector('#camera-container').getBoundingClientRect(), confirm = document.querySelector('#btn-confirm-draw-rim').getBoundingClientRect();
+      const banner = document.querySelector('#rim-draw-banner').getBoundingClientRect();
+      return image.top >= 0 && image.height >= 192 && confirm.top >= image.bottom && confirm.bottom <= Math.min(banner.bottom, innerHeight);
+    }), true, 'A small phone shows the whole picture and Confirm together, without scrolling');
+    await page.evaluate(() => ui.stopDrawingRim());
+    assert.equal(await page.evaluate(() => document.querySelector('#camera-container').getBoundingClientRect().top >= 0 && document.querySelector('#practice-readiness').getBoundingClientRect().bottom <= innerHeight), true, 'After framing, the camera, Start and its readiness line fit the screen');
+  }
+  await page.setViewportSize({ width: 873, height: 393 });
+  await page.locator('#btn-fullscreen-toggle').click();
+  await page.evaluate(() => ui.startDrawingRim());
+  await page.locator('#btn-cancel-draw-rim').click();
+  assert.equal(await page.locator('#btn-fullscreen-toggle').getAttribute('aria-pressed'), 'true', 'A camera the player expanded stays expanded');
   assert.equal(await page.locator('#btn-fullscreen-toggle').evaluate(node => node === document.activeElement), true, 'Cancelling expanded framing restores focus to a visible control');
   await page.locator('#btn-fullscreen-toggle').click();
   for (const theme of ['night-rally', 'blue-line', 'clay-court']) {
@@ -156,25 +209,14 @@ try {
     for (const viewport of [{ width: 375, height: 800 }, { width: 844, height: 390 }, { width: 1280, height: 800 }]) {
       await page.setViewportSize(viewport);
       await page.locator('#btn-fullscreen-toggle').click();
-      assert.equal(await page.evaluate(() => {
-        const camera = document.querySelector('#camera-container').getBoundingClientRect();
-        const video = document.querySelector('video').getBoundingClientRect();
-        const overlay = document.querySelector('canvas').getBoundingClientRect();
-        const score = document.querySelector('#score-display').getBoundingClientRect();
-        const action = document.querySelector('#btn-practice').getBoundingClientRect();
-        return camera.x === 0 && camera.y === 0 && camera.width === innerWidth && camera.height === innerHeight
-          && video.x === overlay.x && video.y === overlay.y && video.width === overlay.width && video.height === overlay.height
-          && score.bottom <= action.top && action.bottom <= innerHeight
-          && getComputedStyle(document.querySelector('video')).objectFit === 'contain'
-          && getComputedStyle(document.querySelector('video')).filter === 'none';
-      }), true, `${theme} preserves full-viewport video, aligned boxes and floating controls`);
+      assert.deepEqual(await page.evaluate(() => expandedProblems()), [], `${theme} keeps the same expanded picture, aligned boxes and controls`);
       await page.locator('#btn-fullscreen-toggle').click();
     }
   }
   await page.locator('#btn-settings-toggle').click();
   await page.selectOption('#theme-select', 'court-journal');
   await page.locator('#btn-close-settings').click();
-  console.log('PASS: every selected theme preserves the full-frame camera and floating controls across orientations');
+  console.log('PASS: every selected theme preserves the expanded camera across orientations');
 
   if (process.env.HOOP_CAMERA_SCREENSHOTS) {
     for (const viewport of [{ width: 393, height: 850 }, { width: 873, height: 393 }]) {

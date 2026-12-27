@@ -510,6 +510,7 @@ try {
   assert.equal(await page.locator('#btn-confirm-draw-rim').isDisabled(), true);
   await draftRim();
   assert.equal(await page.locator('#btn-confirm-draw-rim').isDisabled(), false, 'A new gesture must work after interruption');
+  await page.locator('#btn-fullscreen-toggle').click(); // Restore shows the other controls and keeps the draft
   await page.selectOption('#camera-select', 'one');
   assert.equal(await page.locator('#rim-draw-banner').isVisible(), false, 'Camera change discards a draft even when source dimensions match');
   assert.equal(await page.evaluate(() => localStorage.getItem('hoop_manual_rim_roi')), interruptedRim);
@@ -548,6 +549,7 @@ try {
   console.log('PASS: multi-touch preserves gesture ownership and Confirm stays outside the image');
 
   await page.locator('#btn-pin-rim').click(); await draftRim();
+  await page.locator('#btn-fullscreen-toggle').click();
   await openControls(page); await page.locator('#btn-settings-toggle').click(); await page.selectOption('#language-select', 'en'); await page.locator('#btn-close-settings').click();
   assert.equal(await page.locator('#btn-confirm-draw-rim').textContent(), 'Confirm Rim');
   assert.match(await page.locator('#rim-draft-status').textContent(), /Draft ready/);

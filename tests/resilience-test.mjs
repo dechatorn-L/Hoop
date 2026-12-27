@@ -100,7 +100,8 @@ test('the model starts loading with the camera, shows progress and offers a dire
   await page.click('#btn-open-camera');
   await page.waitForFunction(() => workers.at(-1)?.initId);
   await page.evaluate(() => workers.at(-1).reply({ type: 'INIT_PROGRESS', id: workers.at(-1).initId, modelBytes: 6200000 }));
-  assert.equal(await page.locator('#status-text').textContent(), 'กำลังโหลดโมเดล 50%', 'Loading starts before the permission prompt is answered');
+  assert.match(await page.locator('#practice-readiness').textContent(), /กำลังเปิดกล้อง… กำลังโหลดโมเดล 50%$/, 'Loading starts before the permission prompt is answered');
+  assert.equal(await page.locator('#status-indicator').isVisible(), false, 'Progress must not push Start down and let it jump when the model is ready');
   await page.evaluate(() => { workers.at(-1).reply({ type: 'INIT_ERROR', id: workers.at(-1).initId, error: 'Connection lost' }); allowCamera(); });
   await page.locator('#btn-retry-model').click();
   assert.equal(await page.locator('#btn-retry-model').isVisible(), false);
