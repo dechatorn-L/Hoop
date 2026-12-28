@@ -1,62 +1,67 @@
-<div align="center">
-
 # Hoop Shot Counter
 
-**เว็บนับลูกบาสลงห่วงจากกล้อง สำหรับซ้อมคนเดียว**
+**English** | [ภาษาไทย](README.th.md)
 
-[![Live Demo: Vercel](https://img.shields.io/badge/Live%20Demo-Vercel-000000?style=flat-square&logo=vercel&logoColor=white)](https://hoop-three.vercel.app/)
-[![JavaScript: ES Modules](https://img.shields.io/badge/JavaScript-ES%20Modules-F7DF1E?style=flat-square&logo=javascript&logoColor=black)](src/main.js)
-[![Vite: 8.x](https://img.shields.io/badge/Vite-8.x-646CFF?style=flat-square&logo=vite&logoColor=white)](package.json)
-[![Roboflow: Custom API](https://img.shields.io/badge/Roboflow-Custom%20API-8A2BE2?style=flat-square)](#settings)
-[![ONNX: WebGPU / WASM](https://img.shields.io/badge/ONNX-WebGPU%20%2F%20WASM-005CED?style=flat-square&logo=onnx&logoColor=white)](#settings)
-[![Web Audio: Browser](https://img.shields.io/badge/Web%20Audio-Browser-7F2039?style=flat-square)](src/sound-manager.js)
-[![Node.js: Requirements](https://img.shields.io/badge/Node.js-Requirements-339933?style=flat-square&logo=nodedotjs&logoColor=white)](#quick-start)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)](LICENSE)
+[![Live demo](https://img.shields.io/badge/Live%20demo-Vercel-000000?logo=vercel&logoColor=white)](https://hoop-three.vercel.app/)
+[![Vite 8](https://img.shields.io/badge/Vite-8.x-646CFF?logo=vite&logoColor=white)](package.json)
+[![ONNX Runtime Web](https://img.shields.io/badge/ONNX%20Runtime-WebGPU%20%2F%20WASM-005CED?logo=onnx&logoColor=white)](#detection-models)
+[![License: MIT](https://img.shields.io/badge/License-MIT-lightgrey.svg)](LICENSE)
 
-เปิดกล้อง เตรียมห่วง แล้วเริ่มซ้อม พร้อมคะแนนและเสียงเมื่อตรวจพบลูกลงห่วง
+A web app that counts made baskets while you practice alone. Set your phone where it can see the hoop, start practice, and the app adds to your score and plays a sound each time it detects a made basket. By default, detection runs in the browser on your own device, with no account or API key.
 
-🏀 **ใช้งานออนไลน์ได้ทันที (HTTPS พร้อมเปิดกล้อง):** [https://hoop-three.vercel.app/](https://hoop-three.vercel.app/)
+**[Open the app](https://hoop-three.vercel.app/)** on a phone, tablet or computer with a camera.
 
-[เริ่มรัน](#quick-start) · [ฟีเจอร์](#features) · [ภาพตัวอย่าง](#preview) ·
-[วิธีซ้อม](#practice) · [เปิดบนมือถือ](#mobile) · [โมเดลและการตั้งค่า](#settings)
+![Three phone screens: before opening the camera, during practice, and settings](assets/readme/phone-screens.jpg)
 
-[การทำงาน](#how-it-works) · [ทดสอบ](#tests) · [คำถามที่พบบ่อย](#faq) ·
-[แก้ปัญหา](#troubleshooting) · [โครงสร้าง](#structure) · [ร่วมพัฒนา](#contributing)
+## Features
 
-</div>
+**Practice**
 
-<a id="features"></a>
+- The Start button stays disabled until the camera, model and rim are ready, and a line of text tells you what to do next.
+- Pause and resume without losing your score, or undo the last basket if it was counted by mistake.
+- Expand the camera to fill the screen. Only an outlined score floats over the picture, so you stay visible if you record the screen.
 
-## ฟีเจอร์เด่น
+**Detection**
 
-- **กล้องเป็นหลัก** — ภาพครบเฟรมทั้งแนวตั้งและแนวนอน กดขยายเต็มพื้นที่จอแล้วมีแค่เลขคะแนนขอบบางลอยบนภาพ อัดหน้าจอแล้วยังเห็นคนชู้ต
-- **เริ่มนับเมื่อพร้อม** — ตรวจสถานะกล้อง โมเดล และห่วงก่อนเปิดปุ่มเริ่มซ้อม
-- **พักและซ้อมต่อ** — คะแนนและภาพกล้องยังอยู่ เปลี่ยนกล้องหรือกรอบห่วงแล้วพักการนับอัตโนมัติ
-- **ซูมตรวจรอบห่วงเอง** — ระหว่างซ้อม แอปครอปรอบห่วงให้โมเดลเห็นลูกใหญ่ขึ้น แล้วนับเมื่อลูกผ่านห่วงและออกใต้ห่วง
-- **บอกเมื่อนับพลาดได้** — ส่งเสียงเตือนเมื่อกล้องหรือโมเดลหยุด กรอบห่วงที่ล็อกไว้ไม่ตรง หรือไม่เห็นห่วงนาน และขึ้นข้อความเมื่อเครื่องตรวจภาพได้ช้าเกินไป
-- **ล็อกห่วงเองได้** — ลากหรือแตะสองมุม ตรวจกรอบร่าง แล้วค่อยยืนยันหรือยกเลิก
-- **ใช้โมเดล local เป็นหลัก** — Local Swish / Swish INT8 ผ่าน Web Worker พร้อม WebGPU/WASM fallback และช่อง Custom API สำหรับโมเดลของคุณเอง
-- **เสียงและสองภาษา** — เลือกเสียงสำเร็จรูป สุ่มเสียง หรือใช้ไฟล์ตัวเอง พร้อม UI ไทย/อังกฤษ
+- During practice, the app zooms in around the rim so the ball looks larger to the model.
+- Frame the rim yourself if automatic detection misses it or gets it wrong.
+- A warning sound plays when the camera or model stops, the locked rim frame no longer fits, or the rim has been out of sight for a while.
 
-<a id="preview"></a>
+**Personal settings**
 
-## ภาพตัวอย่าง
+- Choose a built-in sound, a random one, or your own audio file.
+- Switch between Thai and English without restarting the camera or losing your score.
 
-![หน้าจอมือถือสามหน้า: ก่อนเปิดกล้อง ระหว่างซ้อม และการตั้งค่า](assets/readme/phone-screens.jpg)
+![Expanded camera in landscape, with the score at the top left and the controls in a black bar on the right](assets/readme/expanded-camera-landscape.jpg)
 
-![โหมดกล้องเต็มจอแนวนอนระหว่างซ้อม เลขคะแนนลอยมุมซ้ายบนของภาพ ปุ่มยกเลิกลูกล่าสุด ปุ่มย่อ และปุ่มพักอยู่ในแถบดำด้านขวา](assets/readme/expanded-camera-landscape.jpg)
+The screenshots show the Thai interface in a desktop browser. The model is running for real, but on a **simulated court video**, so they are not evidence of accuracy on a real court.
 
-ภาพจากแอปจริงใน desktop browser โมเดลตรวจจับทำงานจริงกับ **วิดีโอสนามจำลอง**
-ภาพเหล่านี้ไม่ใช่ผลทดสอบกล้องบนมือถือหรือในสนามจริง
+## How to practice
 
-> หนึ่งครั้งที่ตรวจพบว่าลงห่วง จะเพิ่มจำนวนลูกที่ลง 1 ครั้ง
-> ความแม่นยำและความเร็วขึ้นกับโมเดล มุมกล้อง แสง และอุปกรณ์
+1. Put your device somewhere stable where it can see the whole rim and the path of the ball.
+2. Select **Open Camera** and allow camera access. The model loads at the same time. To use another camera, open **Controls**.
+3. Follow the message under the Start button.
+4. If the app can't find the rim or frames it wrongly, select **Lock Rim**. Drag a box or tap two corners, then select **Confirm Rim**.
+5. Select **Start Practice**. Baskets count only from this point.
 
-<a id="quick-start"></a>
+For help with camera placement, open **Controls → Positioning guidance**.
 
-## เริ่มรัน
+<details>
+<summary>What pauses counting, and what is kept</summary>
 
-ต้องมี Node.js `^20.19.0 || >=22.12.0`, npm และกล้องที่เบราว์เซอร์เข้าถึงได้
+- **Changing the camera, rim frame or scoring rule** pauses counting. Select **Resume Practice** when you are ready.
+- **A camera or model failure, or a locked frame that no longer fits the rim,** pauses counting and plays a double warning sound.
+- **Losing sight of the rim for about 10 seconds** plays one warning but does not pause.
+- **Rotating the screen** sets the locked frame aside, because it belongs to the orientation you drew it in. The app looks for the rim itself, and the frame returns when you rotate back.
+- **Undo last basket** works once per newly counted basket.
+- **Reset** asks for confirmation, then clears the score and keeps your settings.
+- **Reloading the page** keeps the score, but you need to open the camera again. Closing the tab clears it. The app does not store a practice history.
+
+</details>
+
+## Run it locally
+
+You need Node.js `^20.19.0 || >=22.12.0`, npm, and a camera your browser can use.
 
 ```sh
 git clone https://github.com/dechatorn-L/Hoop.git
@@ -65,193 +70,117 @@ npm ci
 npm run dev
 ```
 
-เปิด [https://localhost:5173](https://localhost:5173) และตรวจ URL ที่ Vite แสดงใน terminal
-เซิร์ฟเวอร์พัฒนาใช้ใบรับรอง HTTPS แบบ self-signed จึงอาจมีข้อความเตือนจากเบราว์เซอร์
-กด `Ctrl+C` ใน terminal เพื่อหยุดเซิร์ฟเวอร์
+Open <https://localhost:5173>. The development server uses a self-signed HTTPS certificate, so your browser may show a warning. The local models are included and need no `.env` file.
 
-**ไม่ต้องสร้าง `.env` เพื่อใช้ Local ONNX** แอปใช้ Local Swish เป็นค่าเริ่มต้น แม้มี Roboflow key อยู่แล้ว
-ไฟล์โมเดล Swish และ Swish INT8 อยู่ใน `public/models/`
+### Test local code on a phone
 
-<a id="practice"></a>
-
-## วิธีซ้อม
-
-1. วางอุปกรณ์ให้มั่นคง ให้เห็นห่วงและทางผ่านของลูกบาส
-2. กด **เปิดกล้อง** กลางจอแล้วอนุญาตสิทธิ์กล้อง โมเดลเริ่มโหลดพร้อมกันและบอกเปอร์เซ็นต์ เลือกกล้องอื่นได้ใน **การควบคุม**
-3. ทำตามข้อความใต้ปุ่มเริ่มซ้อม ซึ่งบอกขั้นถัดไปทีละอย่าง
-4. หากแอปหาห่วงไม่เจอหรือกรอบผิด กด **ล็อกห่วง** กล้องจะขยายให้เอง ลากหรือแตะสองมุม แล้วกด **ยืนยันกรอบห่วง** ภาพจะกลับขนาดเดิม
-5. กด **เริ่มฝึกซ้อม** จึงเริ่มนับลูกที่ลง การเตรียมกล้องอย่างเดียวจะยังไม่นับ
-6. กด **พักการฝึกซ้อม** เพื่อพัก คะแนนและภาพกล้องยังอยู่ กด **ฝึกซ้อมต่อ** เพื่อซ้อมต่อ
-
-| การทำงาน | สิ่งที่เกิดขึ้น |
-| --- | --- |
-| ขยายกล้อง | กล้องใช้เต็มพื้นที่จอ มีแค่เลขคะแนนลอยมุมซ้ายบน และย้ายไปมุมขวาเองเมื่อทับห่วงหรือแป้น ปุ่มอยู่ในแถบนอกภาพ แนวตั้งอยู่ล่าง แนวนอนอยู่ขวา ข้อความขึ้นบนภาพเฉพาะเมื่อต้องทำอะไรหรือมีปัญหา |
-| กดไอคอนย่อในแถบนอกภาพ | กลับหน้าปกติ โดยคงคะแนนและสถานะการซ้อม |
-| เปลี่ยนกล้องหรือแก้กรอบห่วง | พักการนับ ต้องตรวจความพร้อมและกดซ้อมต่อเอง |
-| ยกเลิกกรอบห่วง | เก็บกรอบเดิมและคะแนน ไม่บันทึกกรอบร่าง |
-| รีเซ็ต | ขอการยืนยันก่อนล้างคะแนน โดยเก็บการตั้งค่ากล้อง ห่วง โมเดล และเสียง |
-| ยกเลิกลูกล่าสุด | ถอนคะแนนล่าสุดได้หนึ่งครั้งต่อการนับใหม่ โดยคงสถานะซ้อมและช่วงกันนับซ้ำ จอแคบใช้ปุ่มไอคอนข้างคะแนน ส่วนจอขยายใช้ปุ่มไอคอนในแถบนอกภาพ |
-
-เปิด **การควบคุม → วิธีจัดวางกล้อง** เพื่อดูภาพฐานรอง/ขาตั้งและกรอบภาพที่เห็นห่วงกับทางเดินลูก พร้อมรายการตรวจกรอบห่วง ภาพเป็นแนวทางให้ปรับจากภาพกล้องจริง ไม่ใช่มุมกล้องที่ผ่านการสอบเทียบ
-
-ภาพกล้องแสดงครบเฟรม ไม่ตัดขอบ หากสัดส่วนภาพต่างจากจอ อาจมีขอบดำ
-กรอบตรวจจับและตำแหน่งห่วงใช้พิกัดภาพเดียวกันทั้งแนวตั้งและแนวนอน
-ระหว่างตีกรอบห่วง ปุ่มยืนยัน/ยกเลิกจะอยู่ภายนอกภาพเพื่อไม่บังจุดที่ต้องเลือก
-
-หากเบราว์เซอร์ไม่รองรับหรือปฏิเสธ fullscreen แอปจะขยายภายในหน้าเว็บแทน
-คะแนนอยู่ต่อเมื่อหน้าเว็บรีโหลด และหายเมื่อปิดแท็บ ไม่ได้เก็บเป็นประวัติการซ้อม
-ระหว่างเปิดกล้อง แอปขอให้จอไม่ดับเมื่อเบราว์เซอร์รองรับ
-กรอบห่วงที่ล็อกไว้ใช้กับแนวจอที่วาดเท่านั้น หมุนจอแล้วแอปจะหาห่วงเอง และกรอบเดิมกลับมาเมื่อหมุนกลับ
-หากกล้องขยับจนกรอบที่ล็อกไว้ไม่ตรงห่วง แอปจะพักการนับ ส่งเสียงเตือนสองครั้ง และให้แก้ไขหรือปลดล็อก กรอบที่เพิ่งวาดเองจะเชื่อตามผู้เล่นก่อน
-หากกล้องหรือโมเดลหยุดระหว่างซ้อม แอปจะพักการนับพร้อมเสียงเตือนเดียวกัน หากไม่เห็นห่วงต่อเนื่องราว 10 วินาที แอปจะเตือนหนึ่งครั้งโดยไม่พักการนับ
-ระหว่างซ้อม กรอบลูกบาสแสดงเฉพาะเมื่อลูกอยู่ใกล้ห่วง เพราะแอปซูมตรวจตรงนั้น
-
-<a id="mobile"></a>
-
-## เปิดบนมือถือ
-
-### ผ่านเว็บโฮสติ้ง (แนะนำ สะดวกที่สุด ไม่ต้องเปิดคอม)
-
-เปิดผ่าน [https://hoop-three.vercel.app/](https://hoop-three.vercel.app/) บนเบราว์เซอร์ของโทรศัพท์ได้โดยตรง มี HTTPS รองรับการอนุญาตเข้าถึงกล้องทันที
-
-### ผ่าน Cloudflare Tunnel (ทดสอบโค้ดในเครื่อง)
+**With a Cloudflare tunnel.** This builds the app and prints a temporary HTTPS address. The phone can be on any network.
 
 ```sh
 npm run tunnel:cf
 ```
 
-สคริปต์จะ build แอปแล้วเปิดเฉพาะไฟล์ production ผ่าน tunnel ไม่เปิด dev server ออกอินเทอร์เน็ต
-หากแก้โค้ดระหว่างเปิดอยู่ ให้หยุดแล้วรันใหม่เพื่อ build อีกครั้ง
-เปิดลิงก์ HTTPS ชั่วคราวที่ terminal แสดงบนมือถือ ไม่จำเป็นต้องใช้ Wi-Fi เดียวกัน
-URL นี้เข้าถึงได้จากภายนอกเครื่อง จึงควรแชร์เฉพาะผู้ที่ต้องการให้ทดสอบ
+> [!IMPORTANT]
+> Anyone with the tunnel address can open the app while the tunnel is running. Share it only with your testers, and press `Ctrl+C` to close it. Run the command again after changing code.
 
-กด `Ctrl+C` เพื่อปิด tunnel และเซิร์ฟเวอร์ที่สคริปต์เปิดให้
-
-### ผ่านเครือข่ายเดียวกัน
-
-เปิด Vite ด้วย `npm run dev` แล้วเปิด terminal อีกหน้าหนึ่ง:
+**On the same network.** Keep `npm run dev` running, then print the address to open on the phone from a second terminal:
 
 ```sh
 npm run ip
 ```
 
-นำ URL รูปแบบ `https://<IP-ของคอม>:5173/` ไปเปิดบนมือถือที่อยู่เครือข่ายเดียวกัน
-ตรวจ firewall และใบรับรอง HTTPS หากเข้าไม่ได้
+Browsers allow camera access only in a secure context. Getting past a certificate warning does not guarantee that the camera will work. If it doesn't, use the tunnel.
 
-การเข้าถึงกล้องต้องใช้ secure context การเปิดหน้าเว็บได้หรือผ่านคำเตือนใบรับรองได้
-ยังไม่รับรองว่าเบราว์เซอร์จะอนุญาตกล้อง หากติดปัญหาใบรับรอง ให้ใช้ tunnel ที่มี HTTPS ใช้งานได้
+## Detection models
 
-<a id="settings"></a>
+Change the model under **Settings → Advanced: model and detection**.
 
-## โมเดลและการตั้งค่า
-
-เปิด **การควบคุม → การตั้งค่า** เพื่อเลือกธีม ภาษา เสียง ระดับเสียง และกรอบห่วง
-ความไวตรวจจับ กฎนับคะแนน โมเดล และ ROI Turbo อยู่ใน **ขั้นสูง: โมเดลและการตรวจจับ**
-เปลี่ยนภาษาไทย/อังกฤษได้ทันที โดยไม่เริ่มกล้องใหม่หรือล้างคะแนน
-
-### เลือกโมเดล
-
-| ตัวเลือก | การทำงาน | สิ่งที่ต้องมี |
+| Model | Size | Notes |
 | --- | --- | --- |
-| Local ONNX: Swish-Vision (ค่าเริ่มต้น) | ตรวจจับในเครื่องผ่าน Web Worker | `public/models/basketball_swish_yolov8.onnx` |
-| Local ONNX: Swish INT8 | ทางเลือกโมเดลขนาดเล็กกว่า | `public/models/basketball_swish_yolov8_int8.onnx` |
-| Roboflow: Custom Model ID | ช่องเชื่อมต่อ API ของผู้ใช้ ไม่มีโมเดลสำเร็จรูป | Model ID รูปแบบ `project/version`, publishable key และอินเทอร์เน็ต |
+| Local ONNX: Swish-Vision | 11.7 MB | Default |
+| Local ONNX: Swish INT8 | 3.3 MB | Smaller download. Not yet validated on physical devices |
+| Roboflow: Custom Model ID | Varies | Your own model. Needs an internet connection, a Model ID (`project/version`) and a publishable key |
 
-ถอด API preset เดิม Main / Cricket / Devin Ross ออกแล้ว ค่าที่เคยเลือกไว้จะกลับมาใช้ Local Swish
-การเลือก Local Swish INT8 หรือ Custom เดิมยังคงอยู่ รวมถึง Model ID / key ที่ผู้ใช้บันทึกไว้
+Local models try WebGPU first and fall back to WASM. If a custom Roboflow model fails to load, the app tries Local Swish instead.
 
-Local ONNX จะลอง WebGPU ก่อน และใช้ WASM หากเริ่ม WebGPU ไม่ได้
-WASM ใช้ได้สูงสุด 4 threads เมื่อเซิร์ฟเวอร์ส่ง header COOP/COEP (ตั้งไว้ใน `vite.config.js` และ `vercel.json`) ไม่มี header จะใช้ thread เดียว
-การโหลดถือว่าล้มเหลวเมื่อไม่มีความคืบหน้า 30 วินาที เน็ตช้าที่ยังโหลดอยู่จะไม่ถูกตัด
-Custom Roboflow โหลดไม่สำเร็จจะลอง Local Swish แทน หากโมเดลสำรองพร้อมใช้งาน
+Local detection does not make this an offline app. Your browser still has to load the page, model and runtime from the server.
 
-**Local inference ไม่ได้แปลว่าออฟไลน์ทั้งหมด** ไฟล์โมเดลและ runtime มากับแอป ไม่ได้โหลดจาก CDN
-แต่เบราว์เซอร์ต้องโหลดจากเครื่องที่เปิดแอปอย่างน้อยหนึ่งครั้ง ไม่มีการรับรอง FPS หรือความแม่นยำเท่ากันทุกเครื่อง
+### Scoring rules
 
-`ROI Turbo` จำกัดพื้นที่ตรวจจับรอบห่วงเฉพาะ Roboflow หลังยืนยันกรอบห่วงด้วยตนเอง จึงแสดงเมื่อเลือก Custom เท่านั้น
-Local ONNX ครอปรอบห่วงตามกฎนับคะแนนด้านล่าง
-ผลด้านความเร็วขึ้นกับโมเดลและอุปกรณ์ ไม่ใช่คำรับรองว่าจะเร็วขึ้นตามอัตราตายตัว
+- **Through the rim, then below it (recommended, default):** counts a ball seen crossing the rim and coming out underneath. Works with the local models.
+- **Original rule:** checks the full picture. Try it if the recommended rule miscounts on your court. Custom Roboflow models always use this rule.
 
-ใน **การตั้งค่า → ขั้นสูง → กฎนับคะแนน** สลับใช้งานได้ทีละแบบ:
+The app returns to the recommended rule each time you open it.
 
-- **ผ่านห่วงแล้วออกใต้ห่วง (แนะนำ, ค่าเริ่มต้น):** ใช้กับ Local ONNX นับเมื่อเห็นลูกผ่านระนาบห่วงแล้วออกด้านล่าง
-  ระหว่างซ้อมจะครอปสี่เหลี่ยมจัตุรัสกว้าง 4 เท่าของห่วงรอบห่วงที่ตรวจพบหรือที่ล็อกไว้
-  หากไม่เห็นห่วง 1.5 วินาทีจะค้นหาทั้งเต็มภาพและทีละส่วนของภาพ แล้วคืนพิกัดผลตรวจกลับภาพต้นฉบับก่อนนับ
-  ตอนเตรียมกล้องใช้วิธีค้นหาเดียวกัน จึงหาห่วงที่อยู่ไกลได้ดีขึ้น
-- **กฎเดิม:** ใช้ตรรกะเดิมและตรวจเต็มภาพ เลือกได้หากกฎแนะนำพลาดในสนามของคุณ
+### Use your own Roboflow model
 
-แต่ละแบบใช้ worker และโมเดลที่มีอยู่ ไม่รันกฎหรือ inference สองชุดคู่ขนาน
-เปลี่ยนกฎแล้วจะพักการนับและล้างเส้นทางลูกค้าง โดยเก็บคะแนน สิทธิ์ Undo และ cooldown ไว้
-กดเริ่ม/ฝึกต่อเพื่อใช้งานกฎที่เลือก เปิดแอปใหม่กลับกฎแนะนำ
-Custom Roboflow ใช้กฎเดิมเสมอ
+Choose **Roboflow: Custom Model ID** in the app and enter your Model ID and publishable key. The app saves the key in that browser's `localStorage`.
 
-ค่าของกฎแนะนำปรับจากการยิงจำลอง ยังไม่ได้วัดกับวิดีโอสนามจริง
-กล้องตัวเดียวแยกความลึกไม่ได้ ลูกที่พลาดแต่ตกผ่านแนวห่วงพอดีในภาพอาจถูกนับ ให้กด **ยกเลิกลูกล่าสุด**
+To supply the key through a file instead, copy `.env.example` to `.env` if you don't already have one, set `VITE_ROBOFLOW_API_KEY`, and restart Vite. You still enter the Model ID in the app.
 
-### Roboflow key และ `.env`
+> [!WARNING]
+> Every `VITE_*` value ends up in code sent to the browser. Never put a private key in one, and never commit `.env`.
 
-หากต้องการใช้ API ให้เลือก **Roboflow: Custom Model ID** แล้วกรอก Model ID และ publishable key ของคุณ
-หรือกำหนด `VITE_ROBOFLOW_API_KEY` ใน `.env` แทนการกรอก key ในหน้าเว็บ
-หากยังไม่มี `.env` คัดลอกแม่แบบด้วย PowerShell โดยไม่ทับไฟล์เดิม:
+**ROI Turbo** limits Roboflow detection to the area around a rim frame you have confirmed. It appears only for custom models.
 
-```powershell
-if (!(Test-Path .env)) { Copy-Item .env.example .env }
-```
+The `NOTION_*` values in `.env.example` are for project tracking and are not needed to run the app.
 
-เปลี่ยนค่า placeholder เป็น publishable key ของคุณ เฉพาะเมื่อจะใช้ Custom API
-กรอก Model ID ในแอปโดยตรง ตัวแปร `VITE_ROBOFLOW_MODEL_ID` เดิมไม่ได้ใช้แล้ว
-การมี key ใน `.env` ไม่เปลี่ยนค่าเริ่มต้นจาก Local Swish เป็น API
-หลังแก้ `.env` ให้เริ่ม Vite ใหม่
-
-- ตัวแปร `VITE_*` อยู่ในโค้ดที่ส่งให้เบราว์เซอร์ ใช้เฉพาะ key ที่เผยแพร่ฝั่ง client ได้
-- Custom Roboflow key ที่กรอกในแอปถูกเก็บใน `localStorage` ของเบราว์เซอร์นั้น
-- `NOTION_API_KEY` และ `NOTION_API_VERSION` ใช้กับตัวติดตามงานเท่านั้น ไม่จำเป็นต่อการเปิดแอป และห้ามใช้ชื่อขึ้นต้น `VITE_`
-- อย่า commit `.env` หรือใส่ private key ใน README
-
-### เสียงและข้อมูลที่จำไว้
-
-เลือกเสียงสำเร็จรูป สุ่มเสียง หรืออัปโหลดไฟล์เสียงของตัวเองได้ ขนาดสูงสุด 10 MiB
-กด **ทดสอบเสียง** และปรับระดับเสียงก่อนซ้อม ไฟล์เสียงที่อัปโหลดต้องเลือกใหม่หลังรีโหลดหน้า
-
-แอปจำธีม ภาษา เสียง ระดับเสียง ความไวตรวจจับ โมเดลที่โหลดสำเร็จล่าสุด กรอบห่วง และตัวเลือก ROI ผ่าน `localStorage` เมื่อเบราว์เซอร์อนุญาต
-การล้างข้อมูลเว็บไซต์จะล้างค่าที่บันทึกไว้ด้วย
-
-<a id="how-it-works"></a>
-
-## แอปทำงานอย่างไร
+## How it works
 
 ```mermaid
 flowchart LR
-  camera["กล้อง"] --> detection["Local ONNX Worker หรือ Custom Roboflow"]
-  camera --> preview["ภาพกล้องและ Canvas"]
+  camera["Camera"] --> detection["Local ONNX worker or custom Roboflow model"]
+  camera --> preview["Camera view and canvas"]
   detection --> preview
-  detection --> gate{"กำลังฝึกซ้อม?"}
-  gate -- "ใช่" --> tracker["ShotTracker ตรวจลูกลงห่วง"]
-  tracker --> feedback["เพิ่มจำนวนลูกที่ลงและเล่นเสียง"]
+  detection --> gate{"Practicing?"}
+  gate -- "Yes" --> tracker["ShotTracker checks for a made basket"]
+  tracker --> feedback["Add to the score and play a sound"]
 ```
 
-การตรวจจับแยกจากการวาดภาพ คะแนนอัปเดตผ่านสถานะฝึกซ้อม
-ช่วงเตรียมพร้อมหรือพักยังแสดงภาพได้ แต่ไม่เพิ่มคะแนน
-พิกัดห่วงและกล่องตรวจจับอ้างอิงขนาดภาพต้นทาง แม้ขนาดพื้นที่แสดงผลเปลี่ยนไป
+Detection runs separately from drawing. Ball and rim positions use the coordinates of the original camera image, so resizing or expanding the view does not move them.
 
-<a id="tests"></a>
+With the recommended rule, the app crops a square four times as wide as the rim. If it loses the rim for 1.5 seconds, it searches the full picture and then sections of it.
 
-## คำสั่งพัฒนาและทดสอบ
+WASM uses up to four threads when the server sends COOP and COEP headers, and one thread otherwise. The headers are set in [`vite.config.js`](vite.config.js) and [`vercel.json`](vercel.json).
 
-| คำสั่ง | ใช้ทำอะไร |
+## Limitations
+
+- **Accuracy on real courts has not been measured.** The recommended rule was tuned with simulated shots. Results depend on the model, camera angle, light and device.
+- **One camera cannot judge depth.** A miss that appears to fall through the rim may be counted. Use **Undo last basket** to correct it.
+- **Device testing is limited.** The app has automated desktop browser tests and screen feedback from a Xiaomi 13. Safari, iPad and Android tablets have not been verified, and a full 10-minute practice session on a real device is still to be tested.
+- **The floating score view** has been checked only in a desktop browser, as of 27 December 2026. It has not been tried on a phone or in a real screen recording.
+
+## Troubleshooting
+
+| Problem | What to do |
 | --- | --- |
-| `npm ci` | ติดตั้ง dependency ตาม lockfile |
-| `npm run dev` | เปิดเซิร์ฟเวอร์พัฒนา HTTPS ที่พอร์ต 5173 |
-| `npm run build` | สร้างไฟล์ production ใน `dist/` |
-| `npm run preview` | เปิดดู build บนเครื่อง ดู URL จาก terminal |
-| `npm run tunnel:cf` | build แล้วเปิดไฟล์ production ผ่าน tunnel |
-| `npm run ip` | แสดง IP และ URL สำหรับเครือข่ายเดียวกัน |
-| `node tests/repro-test.mjs` | ตรวจ scoring และ sound-selection logic |
-| `node tests/scoring-mode-test.mjs` | ตรวจกฎนับคะแนนทั้งสองแบบ |
-| `node tests/sound-test.mjs` | ตรวจว่า build มีไฟล์เสียงครบ และยังมีเสียงเมื่อโหลดไฟล์ไม่ได้ |
+| The camera does not open | Use HTTPS, allow camera access for the site, and close other apps using the camera. |
+| Start Practice is disabled | Read the message under the button. If the app can't find the rim, use **Lock Rim**. |
+| The model does not load | Check your connection and select **Try loading the model again**. For a custom model, check the Model ID and key. |
+| The app says the device is slow | Detection has dropped below about 6 pictures per second, so baskets may be missed. Close other apps, turn off battery saver, and let a hot device cool down. |
+| You hear a double warning sound | Read the message on screen. Check that the camera still points at the rim, then use **Edit Rim** or **Unlock** if the frame is off. If counting has paused, resume when ready. |
+| Baskets are often miscounted | Keep the camera still with the whole rim in view, lock the rim yourself, or try the original scoring rule. |
+| There is no sound | Tap the page or select **Test sound**, then check the volume in the app and on the device. |
+| Your audio file is missing after a reload | Uploaded audio is not saved. Choose the file again (maximum 10 MiB). |
+| There are black bars around the picture | The app shows the full camera frame without cropping, so bars appear when its shape differs from the screen. |
+| A phone can't reach the local server | Check the address, network and firewall, and make sure the server is still running. |
+| Settings are not remembered | The browser may be blocking site storage. You can keep practicing with the current settings. |
 
-Browser tests ต้องมีแพ็กเกจ `playwright` และ Chromium ที่เรียกใช้งานได้
-แพ็กเกจนี้ไม่ได้อยู่ใน dependencies ของแอป จากนั้นเปิด `npm run dev` ค้างไว้และรัน:
+## Development
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start the HTTPS development server on port 5173 |
+| `npm run build` | Build for production into `dist/` |
+| `npm run preview` | Serve the production build locally |
+| `node tests/repro-test.mjs` | Test scoring and sound selection |
+| `node tests/scoring-mode-test.mjs` | Test both scoring rules |
+| `node tests/sound-test.mjs` | Test that the build includes every sound, and that a sound still plays if a file fails to load |
+
+<details>
+<summary>Browser tests</summary>
+
+These need the `playwright` package and a Chromium browser, which are not among the app's dependencies. Keep `npm run dev` running, then:
 
 ```sh
 node tests/practice-test.mjs
@@ -262,135 +191,60 @@ node tests/resilience-test.mjs
 node tests/production-test.mjs
 ```
 
-`production-test.mjs` สร้าง build แยกในโฟลเดอร์ชั่วคราวและเปิดเซิร์ฟเวอร์เอง
-ใช้ตรวจว่าโมเดลโหลดได้จริงใน production ซึ่งเปิด thread ต่างจาก dev server
+`production-test.mjs` makes its own temporary build and starts its own server.
 
-| ตัวแปรสำหรับ browser tests | ความหมาย |
+| Variable | Purpose |
 | --- | --- |
-| `HOOP_PLAYWRIGHT_MODULE` | ชื่อหรือ absolute path ของแพ็กเกจ Playwright ที่ติดตั้งไว้ |
-| `HOOP_BROWSER_CHANNEL` | เลือก browser channel เช่น `chrome` หรือ `msedge` หากติดตั้งไว้ |
-| `HOOP_TEST_URL` | URL เซิร์ฟเวอร์ทดสอบ ค่าเริ่มต้นคือ `https://localhost:5173/` |
+| `HOOP_PLAYWRIGHT_MODULE` | Name or absolute path of the installed Playwright package |
+| `HOOP_BROWSER_CHANNEL` | Installed browser to use, such as `chrome` or `msedge` |
+| `HOOP_TEST_URL` | Server to test. Defaults to `https://localhost:5173/` |
 
-ชุดทดสอบครอบคลุมการเริ่ม/พักซ้อม ภาษา การบันทึกค่า กรอบห่วง การหมุนจอ
-การขยายกล้อง และการรักษาคะแนน บางกรณีใช้ผลกล้อง/โมเดลจำลองหรือภาพทดสอบที่ระบุชัด
-ผลผ่านใน desktop browser ไม่แทนการทดสอบกล้อง เสียง และการสัมผัสบนมือถือจริง
-
-### สถานะการตรวจสอบ
-
-มี automated browser checks และ feedback หน้าจอจาก Xiaomi 13 แล้ว
-หน้าขยายกล้องแบบเลขลอย (27 ธันวาคม 2026) ตรวจใน desktop browser เท่านั้น ยังไม่ได้ลองบนมือถือจริงหรืออัดหน้าจอจริง
-การยอมรับ UI แยกจากการตรวจซ้อมจริง 10 นาที รวมถึงความแม่นยำ เสียง แสง และการหมุนจอบนอุปกรณ์จริง
-ไม่ถือว่า Safari, iPad หรือ Android tablet ผ่านการทดสอบจากผลบน desktop หรือ Xiaomi เพียงเครื่องเดียว
-ติดตามงานและหลักฐานล่าสุดใน [Notion: Hoop Shot Counter](https://app.notion.com/p/3f48a6cad3568165aa11d2cebc7d11ad) ซึ่งต้องมีสิทธิ์เข้าถึง
-
-<a id="faq"></a>
-
-## คำถามที่พบบ่อย
-
-<details>
-<summary>ต้องมี Roboflow key ก่อนหรือไม่?</summary>
-
-ไม่ต้องมีหากใช้ Local ONNX เมื่อไม่มี key แอปจะเลือก Local Swish แทน
-หากต้องการ Roboflow ให้ใช้ publishable key ตามหัวข้อ [โมเดลและการตั้งค่า](#settings)
+Some cases use simulated camera or model output. Passing on a desktop does not replace checking the camera, sound and touch controls on a phone.
 
 </details>
 
-<details>
-<summary>ใช้โดยไม่ต่ออินเทอร์เน็ตได้ทั้งหมดหรือไม่?</summary>
+### Project structure
 
-ยังไม่รับรองการทำงานแบบออฟไลน์ทั้งหมด แม้ Local ONNX จะประมวลผลในเครื่อง
-ไฟล์โมเดลและ runtime มากับแอป แต่เบราว์เซอร์ต้องติดต่อเครื่องที่เปิดแอปได้ ส่วน Roboflow ต้องโหลดทรัพยากรจากผู้ให้บริการ
+```text
+Hoop/
+├── index.html                    Practice screen, controls and settings
+├── styles/                       Layout and themes
+├── src/
+│   ├── main.js                   Connects camera, model, practice state and score
+│   ├── camera.js                 Camera access and switching
+│   ├── detector.js               Model selection, cropping and fallback
+│   ├── onnx-worker-detector.js   Manages the ONNX workers
+│   ├── worker/onnx.worker.js     Runs the model with WebGPU or WASM
+│   ├── detections.js             Sorts detections into rim, ball and made basket
+│   ├── shot-tracker.js           Ball tracking, scoring and cooldown
+│   ├── two-gate-crossing.js      Recommended scoring rule
+│   ├── rim-lock.js               Checks that a locked frame still fits the rim
+│   ├── ui.js                     Expanded camera, rim framing and score display
+│   ├── i18n.js                   Thai and English text
+│   ├── sound-manager.js          Sound playback with Web Audio
+│   └── config.js                 Defaults and model list
+├── public/                       Models and fonts
+├── sounds/                       Built-in sounds
+├── scripts/                      Tunnel and network address tools
+├── tests/                        Logic and browser tests
+└── vercel.json                   Production security and cache headers
+```
 
-</details>
+The app is written in plain JavaScript modules, HTML and CSS, and built with Vite. It runs models with `onnxruntime-web` and `inferencejs`.
 
-<details>
-<summary>ขยายกล้องแล้วตัดภาพหรือทำให้คะแนนหายหรือไม่?</summary>
+More detail: [product context](PRODUCT.md), [design system](DESIGN.md), [glossary](GLOSSARY.md).
 
-แอปคงภาพครบเฟรม จึงอาจเหลือขอบดำหากสัดส่วนกล้องต่างจากจอ
-การขยายและย่อคงคะแนน กล้อง และสถานะซ้อมไว้ ส่วนการรีโหลดหน้าคงคะแนนไว้แต่ต้องเปิดกล้องใหม่
+## Contributing
 
-</details>
+Report bugs and suggest features in [GitHub Issues](https://github.com/dechatorn-L/Hoop/issues). For camera or counting problems, include:
 
-<a id="troubleshooting"></a>
+- your device, operating system, and browser version
+- the model, the camera (front or back) and the screen orientation
+- the steps to reproduce it, what you expected, and what happened
+- any screenshots or error messages, with API keys and personal information removed
 
-## แก้ปัญหาเบื้องต้น
-
-| อาการ | ตรวจอะไร |
-| --- | --- |
-| เปิดกล้องไม่ได้ | ตรวจ HTTPS สิทธิ์กล้องของเว็บไซต์ และปิดแอปอื่นที่ใช้กล้องอยู่ |
-| ปุ่มเริ่มซ้อมกดไม่ได้ | อ่านขั้นถัดไปใต้ปุ่ม หากหาห่วงไม่เจอ ให้กำหนดกรอบเอง |
-| โมเดลโหลดไม่สำเร็จ | ตรวจอินเทอร์เน็ตแล้วกด **ลองโหลดโมเดลอีกครั้ง** หากใช้ Custom ให้ตรวจ key/Model ID ในขั้นสูง |
-| ขึ้นว่าเครื่องตรวจภาพได้ช้า | แอปตรวจได้ต่ำกว่าราว 6 ภาพต่อวินาที อาจนับตก ปิดแอปอื่นหรือโหมดประหยัดแบตเตอรี่ และพักเครื่องหากร้อน |
-| ได้ยินเสียงเตือนสองครั้ง | อ่านข้อความใต้ปุ่มซ้อม หรือบนภาพเมื่อขยายกล้อง กล้องหรือโมเดลอาจหยุด กล้องอาจไม่หันไปที่ห่วง หรือกรอบที่ล็อกไว้ไม่ตรงแล้ว ซึ่งให้กด **แก้ไขห่วง** หรือ **ปลดล็อก** หากการนับพักอยู่ ให้กดฝึกซ้อมต่อเมื่อพร้อม |
-| นับพลาดบ่อย | วางกล้องให้เห็นห่วงเต็มวงและไม่สั่น ล็อกห่วงเอง หรือลองกฎเดิมในขั้นสูง |
-| เสียงไม่ออก | แตะหน้าเว็บหรือกดทดสอบเสียง ตรวจระดับเสียงในแอปและอุปกรณ์ |
-| ขยายแล้วยังมีขอบดำ | เป็นพื้นที่ส่วนเกินจากสัดส่วนจอกับกล้อง ภาพยังแสดงครบเฟรม |
-| เข้าเว็บผ่านมือถือไม่ได้ | ตรวจ URL จาก terminal, เครือข่าย, firewall และว่าเซิร์ฟเวอร์ยังทำงานอยู่ |
-| อ่านค่าที่บันทึกไม่ได้ | เบราว์เซอร์อาจปิด storage ใช้ค่าปัจจุบันต่อได้ แต่บางค่าอาจไม่ถูกจำ |
-
-<a id="structure"></a>
-
-## โครงสร้างโปรเจกต์
-
-| ไฟล์/โฟลเดอร์ | หน้าที่ |
-| --- | --- |
-| [index.html](index.html) | หน้าซ้อม ปุ่มควบคุม และหน้าตั้งค่า |
-| [styles/index.css](styles/index.css) | ธีม Court Journal และ layout ปกติ/เต็มจอ |
-| [src/main.js](src/main.js) | ประสานกล้อง โมเดล สถานะซ้อม คะแนน และเสียง |
-| [src/camera.js](src/camera.js) | ขอสิทธิ์ เปิด/เปลี่ยนกล้อง และปล่อย stream |
-| [src/detector.js](src/detector.js) | เลือก provider จัดการ detection, ROI และ fallback |
-| [src/onnx-worker-detector.js](src/onnx-worker-detector.js) | ดูแล ONNX worker และผลตรวจจับ |
-| [src/worker/onnx.worker.js](src/worker/onnx.worker.js) | เตรียมภาพและรัน ONNX ผ่าน WebGPU/WASM |
-| [src/detections.js](src/detections.js) | แยกชนิดสิ่งที่ตรวจพบ (ห่วง ลูก ลูกลงห่วง) และวัดกรอบที่ซ้อนกัน |
-| [src/shot-tracker.js](src/shot-tracker.js) | ติดตามลูกบาส ตรวจลูกลงห่วง และคุม cooldown |
-| [src/two-gate-crossing.js](src/two-gate-crossing.js) | กฎผ่านห่วงแล้วออกใต้ห่วง |
-| [src/rim-lock.js](src/rim-lock.js) | ตรวจว่ากรอบห่วงที่ล็อกไว้ยังตรงกับห่วงที่เห็น |
-| [src/ui.js](src/ui.js) | กล้องเต็มจอ กรอบห่วง คะแนน และพฤติกรรม UI |
-| [src/i18n.js](src/i18n.js) | ข้อความภาษาไทย/อังกฤษ |
-| [src/sound-manager.js](src/sound-manager.js) | โหลดและเล่นเสียงผ่าน Web Audio |
-| [src/config.js](src/config.js) | ค่าเริ่มต้นและรายการโมเดล |
-| `public/models/`, `public/fonts/`, `sounds/` | โมเดล ฟอนต์ และเสียง |
-| [vercel.json](vercel.json) | header ความปลอดภัย แคช และ cross-origin isolation ของเว็บจริง |
-| `scripts/`, `tests/` | เครื่องมือรันโปรเจกต์และชุดทดสอบ |
-
-อ่านต่อ: [บริบทผลิตภัณฑ์](PRODUCT.md) · [ระบบดีไซน์](DESIGN.md) ·
-[คำศัพท์](GLOSSARY.md) · [กติกาสำหรับ Agent](AGENTS.md)
-
-เอกสารใน `docs/` เป็นบันทึกภายในและถูก ignore ใน Git จึงอาจไม่ติดมากับการ clone
-งานและการตัดสินใจใช้ Notion เป็นหลัก เอกสารเก่าบางฉบับอาจอธิบาย UI หรือข้อกำหนดก่อนการปรับล่าสุด
-
-<a id="contributing"></a>
-
-## แจ้งปัญหาและร่วมพัฒนา
-
-แจ้งบั๊กหรือเสนอฟีเจอร์ได้ที่ [GitHub Issues](https://github.com/dechatorn-L/Hoop/issues)
-หากเป็นปัญหากล้องหรือการนับ ให้ระบุ:
-
-- อุปกรณ์ ระบบปฏิบัติการ เบราว์เซอร์และเวอร์ชัน
-- โมเดลที่เลือก กล้องหน้า/หลัง และแนวตั้ง/แนวนอน
-- ขั้นตอนทำซ้ำ สิ่งที่คาดหวัง และสิ่งที่เกิดขึ้นจริง
-- ภาพหรือข้อความ error ที่เกี่ยวข้อง โดยลบ API key และข้อมูลส่วนตัวก่อนแนบ
-
-ส่งการแก้ไขได้ผ่าน [Pull requests](https://github.com/dechatorn-L/Hoop/pulls)
-เปลี่ยนเฉพาะส่วนที่เกี่ยวข้อง และแนบผลตรวจที่รันจริง:
-
-1. รัน `npm run build` เมื่อแก้แอป
-2. รัน `node tests/repro-test.mjs` เมื่อแก้ scoring หรือ sound-selection logic
-3. ตรวจ browser tests และพฤติกรรมกล้อง/เสียงตามส่วนที่เปลี่ยน
-4. แยกผลจำลองออกจากผลบนอุปกรณ์จริง อ่าน [กติกาโปรเจกต์](AGENTS.md) ก่อนเริ่ม
-
-## เทคโนโลยีที่ใช้
-
-| ส่วน | เทคโนโลยี |
-| --- | --- |
-| หน้าเว็บ | Vanilla JavaScript ES modules, HTML และ CSS |
-| Dev server / build | Vite และ `@vitejs/plugin-basic-ssl` |
-| Custom Roboflow API | `inferencejs` |
-| โมเดลในเครื่อง | `onnxruntime-web`, Web Worker, WebGPU และ WASM |
-| เสียง | Web Audio API |
-| ฟอนต์ | Sarabun สำหรับ UI และ Archivo สำหรับตัวเลข |
+Before opening a [pull request](https://github.com/dechatorn-L/Hoop/pulls), read the [repository guidance](AGENTS.md) and keep the change focused. Run `npm run build` for app changes and `node tests/repro-test.mjs` for scoring or sound changes, plus the browser tests for the parts you touched. List the checks you ran, and say which used simulated input and which used a real device.
 
 ## License
 
-โค้ดโปรเจกต์ใช้ [MIT License](LICENSE)
-ฟอนต์ที่รวมมาใช้ SIL Open Font License ดู [Sarabun](public/fonts/sarabun-OFL.txt) และ [Archivo](public/fonts/archivo-OFL.txt)
+The code is released under the [MIT License](LICENSE). The bundled fonts, [Sarabun](public/fonts/sarabun-OFL.txt) and [Archivo](public/fonts/archivo-OFL.txt), use the SIL Open Font License.
